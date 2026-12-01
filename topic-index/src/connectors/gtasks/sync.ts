@@ -1,5 +1,6 @@
 import type { TopicIndexService } from '../../app/service';
 import { onceDirectory, type DirectoryLoader } from '../directory-once';
+import { maintainSources } from '../maintain-scope';
 import { renameTaskList, type ServiceDataSource } from '../../domain';
 import { GatewayAuthError } from '../../ports/gateway';
 import { GoogleApiNotEnabled } from '../google-error';
@@ -51,7 +52,7 @@ export class GtasksSync {
     switch (job.kind) {
       case 'maintain': {
         const loadDirectory = directory ?? onceDirectory(() => this.deps.service.directory());
-        for (const s of await this.deps.state.sources()) {
+        for (const s of await maintainSources(this.deps.state, job)) {
           if (s.kind !== 'gtasks') continue;
           await this.guard(s.dataSourceId, (ctx) => this.maintain(ctx), loadDirectory).catch((err: unknown) => {
             this.deps.log?.({ msg: 'gtasks_maintain_failed', dataSourceId: s.dataSourceId, error: String(err) });

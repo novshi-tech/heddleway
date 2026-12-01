@@ -8,43 +8,72 @@ import type { AddressRef } from './events';
 export class Directory {
   constructor(readonly seed: Seed) {}
 
+  /**
+   * 引くための索引。マスタが凍っている（ストアが読んだもの）ときだけ作る。凍っていない下書き（people.ts などが書き換えながら
+   * 引くもの）は、作ったあとに中身が変わりうるので、索引を作らずに毎回なめる。結果はどちらでも同じ（配列の順の最初の一致）
+   */
+  private index: DirectoryIndex | null | undefined;
+
+  private idx(): DirectoryIndex | null {
+    if (this.index === undefined) this.index = isFrozenSeed(this.seed) ? buildIndex(this.seed) : null;
+    return this.index;
+  }
+
   /** Contact を引く。まとめて消えた ID なら、まとめ先（0030 の 9） */
   contact(contactId: string): Contact | undefined {
+    const ix = this.idx();
+    if (ix) return ix.contacts.get(ix.aliases.get(contactId) ?? contactId);
     const id = this.seed.contactAliases.find((a) => a.id === contactId)?.contactId ?? contactId;
     return this.seed.contacts.find((p) => p.id === id);
   }
 
   dataSource(dataSourceId: string): DataSource | undefined {
+    const ix = this.idx();
+    if (ix) return ix.dataSources.get(dataSourceId);
     return this.seed.dataSources.find((d) => d.id === dataSourceId);
   }
 
   list(listId: string): List | undefined {
+    const ix = this.idx();
+    if (ix) return ix.lists.get(listId);
     return this.seed.lists.find((l) => l.id === listId);
   }
 
   credentialRef(credentialRefId: string): CredentialRef | undefined {
+    const ix = this.idx();
+    if (ix) return ix.credentialRefs.get(credentialRefId);
     return this.seed.credentialRefs.find((c) => c.id === credentialRefId);
   }
 
   listOfDataSource(dataSourceId: string): List | undefined {
+    const ix = this.idx();
+    if (ix) return ix.listOfDataSource.get(dataSourceId);
     return this.seed.lists.find((l) => l.dataSourceId === dataSourceId);
   }
 
   /** User の Contact（このデプロイに 1 つまで）。ゴースト Contact は User を持たないので出てこない */
   contactOfUser(userId: string): Contact | undefined {
+    const ix = this.idx();
+    if (ix) return ix.contactOfUser.get(userId);
     return this.seed.contacts.find((p) => p.userId === userId);
   }
 
   user(userId: string): User | undefined {
+    const ix = this.idx();
+    if (ix) return ix.users.get(userId);
     return this.seed.users.find((u) => u.id === userId);
   }
 
   listIdsOfUser(userId: string): string[] {
+    const ix = this.idx();
+    if (ix) return [...(ix.listIdsOfUser.get(userId) ?? [])];
     return this.seed.listMembers.filter((m) => m.userId === userId).map((m) => m.listId);
   }
 
   /** リストの読者の User ID（ListMember の順） */
   readersOfList(listId: string): string[] {
+    const ix = this.idx();
+    if (ix) return [...(ix.readersOfList.get(listId) ?? [])];
     return this.seed.listMembers.filter((m) => m.listId === listId).map((m) => m.userId);
   }
 
@@ -56,11 +85,15 @@ export class Directory {
   }
 
   address(addressId: string): Address | undefined {
+    const ix = this.idx();
+    if (ix) return ix.addresses.get(addressId);
     return this.seed.addresses.find((a) => a.id === addressId);
   }
 
   /** at 時点で有効な Address を引く。期間付きの紐づけに対応する */
   findAddress(ref: AddressRef, at?: string): Address | undefined {
+    const ix = this.idx();
+    if (ix) return ix.addressesByValue.get(valueKey(ref.channel, ref.value))?.find((a) => isValidAt(a, at));
     return this.seed.addresses.find((a) => a.channel === ref.channel && sameValue(a.value, ref.value) && isValidAt(a, at));
   }
 
@@ -69,10 +102,76 @@ export class Directory {
   }
 
   addressesOfContact(contactId: string, channel?: Channel, at?: string): Address[] {
-    return this.seed.addresses.filter(
-      (a) => a.contactId === contactId && (channel === undefined || a.channel === channel) && isValidAt(a, at),
-    );
+    const ix = this.idx();
+    const of = ix ? (ix.addressesOfContact.get(contactId) ?? []) : this.seed.addresses.filter((a) => a.contactId === contactId);
+    return of.filter((a) => (channel === undefined || a.channel === channel) && isValidAt(a, at));
   }
+}
+
+interface DirectoryIndex {
+  contacts: Map<string, Contact>;
+  aliases: Map<string, string>;
+  dataSources: Map<string, DataSource>;
+  lists: Map<string, List>;
+  credentialRefs: Map<string, CredentialRef>;
+  listOfDataSource: Map<string, List>;
+  contactOfUser: Map<string, Contact>;
+  users: Map<string, User>;
+  listIdsOfUser: Map<string, string[]>;
+  readersOfList: Map<string, string[]>;
+  addresses: Map<string, Address>;
+  /** チャネルと値（大文字小文字を区別しない）ごとの Address（マスタの順） */
+  addressesByValue: Map<string, Address[]>;
+  addressesOfContact: Map<string, Address[]>;
+}
+
+function isFrozenSeed(seed: Seed): boolean {
+  return Object.isFrozen(seed) && Object.isFrozen(seed.addresses) && Object.isFrozen(seed.contacts) && Object.isFrozen(seed.listMembers);
+}
+
+function valueKey(channel: string, value: string): string {
+  return `${channel}\u0000${value.toLowerCase()}`;
+}
+
+/** 配列の順の最初の一致を残す（find と同じ結果にする） */
+function firstBy<T>(items: readonly T[], key: (t: T) => string | null | undefined): Map<string, T> {
+  const m = new Map<string, T>();
+  for (const t of items) {
+    const k = key(t);
+    if (k != null && !m.has(k)) m.set(k, t);
+  }
+  return m;
+}
+
+function groupBy<T, V>(items: readonly T[], key: (t: T) => string, value: (t: T) => V): Map<string, V[]> {
+  const m = new Map<string, V[]>();
+  for (const t of items) {
+    const k = key(t);
+    const arr = m.get(k);
+    if (arr) arr.push(value(t));
+    else m.set(k, [value(t)]);
+  }
+  return m;
+}
+
+function buildIndex(seed: Seed): DirectoryIndex {
+  const aliases = new Map<string, string>();
+  for (const a of seed.contactAliases) if (!aliases.has(a.id)) aliases.set(a.id, a.contactId);
+  return {
+    contacts: firstBy(seed.contacts, (c) => c.id),
+    aliases,
+    dataSources: firstBy(seed.dataSources, (d) => d.id),
+    lists: firstBy(seed.lists, (l) => l.id),
+    credentialRefs: firstBy(seed.credentialRefs, (c) => c.id),
+    listOfDataSource: firstBy(seed.lists, (l) => l.dataSourceId),
+    contactOfUser: firstBy(seed.contacts, (c) => c.userId),
+    users: firstBy(seed.users, (u) => u.id),
+    listIdsOfUser: groupBy(seed.listMembers, (m) => m.userId, (m) => m.listId),
+    readersOfList: groupBy(seed.listMembers, (m) => m.listId, (m) => m.userId),
+    addresses: firstBy(seed.addresses, (a) => a.id),
+    addressesByValue: groupBy(seed.addresses, (a) => valueKey(a.channel, a.value), (a) => a),
+    addressesOfContact: groupBy(seed.addresses, (a) => a.contactId, (a) => a),
+  };
 }
 
 export function sameValue(a: string, b: string): boolean {

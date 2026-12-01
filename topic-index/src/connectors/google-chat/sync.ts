@@ -1,5 +1,6 @@
 import type { TopicIndexService } from '../../app/service';
 import { onceDirectory, type DirectoryLoader } from '../directory-once';
+import { maintainSources } from '../maintain-scope';
 import { syncSharedReaders, type ServiceDataSource } from '../../domain';
 import { GatewayAuthError } from '../../ports/gateway';
 import { GoogleApiNotEnabled } from '../google-error';
@@ -49,7 +50,7 @@ export class GoogleChatSync {
     switch (job.kind) {
       case 'maintain': {
         const loadDirectory = directory ?? onceDirectory(() => this.deps.service.directory());
-        for (const s of await this.deps.state.sources()) {
+        for (const s of await maintainSources(this.deps.state, job)) {
           if (s.kind !== 'google-chat' && s.kind !== 'google-chat-dm') continue;
           await this.run(s.dataSourceId, 'maintain', loadDirectory).catch((err: unknown) => {
             this.deps.log?.({ msg: 'google_chat_maintain_failed', dataSourceId: s.dataSourceId, error: String(err) });

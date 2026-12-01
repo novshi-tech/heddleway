@@ -1,5 +1,6 @@
 import type { TopicIndexService } from '../../app/service';
 import { onceDirectory, type DirectoryLoader } from '../directory-once';
+import { maintainSources } from '../maintain-scope';
 import { syncSharedReaders, type ServiceDataSource } from '../../domain';
 import type { ConnectorStateStore } from '../../store/connector-state';
 import { GatewayAuthError } from '../../ports/gateway';
@@ -45,7 +46,7 @@ export class JiraSync {
       case 'maintain': {
         const loadDirectory = directory ?? onceDirectory(() => this.deps.service.directory());
         let failed = 0;
-        for (const s of await this.deps.state.sources()) {
+        for (const s of await maintainSources(this.deps.state, job)) {
           if (s.kind !== 'jira') continue;
           await this.guard(s.dataSourceId, (ctx) => this.maintain(ctx), { allowDisconnected: true, directory: loadDirectory }).catch((err: unknown) => {
             failed++;

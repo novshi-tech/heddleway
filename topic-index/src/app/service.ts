@@ -117,13 +117,20 @@ export type MirrorResult =
 
 const MAX_RETRIES = 3;
 
+/** マスタ（凍ったもの）ごとの Directory。版が変わればストアが別のマスタを返すので、古いものは参照が切れて消える */
+const directories = new WeakMap<Seed, Directory>();
+
 export class TopicIndexService {
   constructor(readonly deps: ServiceDeps) {}
 
   // ---- 土台 ----
 
   async directory(): Promise<Directory> {
-    return new Directory(await this.deps.repo.master.loadSeed());
+    // ストアは版が同じあいだ同じ（凍った）マスタを返すので、Directory もその索引ごと使い回す
+    const seed = await this.deps.repo.master.loadSeed();
+    let dir = directories.get(seed);
+    if (!dir) directories.set(seed, (dir = new Directory(seed)));
+    return dir;
   }
 
   /** 投影を読み、取りこぼしたイベントがあれば追いつく */

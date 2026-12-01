@@ -1,5 +1,6 @@
 import type { TopicIndexService } from '../../app/service';
 import { onceDirectory, type DirectoryLoader } from '../directory-once';
+import { maintainSources } from '../maintain-scope';
 import { lineReaderIdentity, replaceSharedCredential, syncSharedReaders, type ServiceDataSource, type SpaceMember } from '../../domain';
 import { GatewayAuthError } from '../../ports/gateway';
 import type { ConnectorStateStore } from '../../store/connector-state';
@@ -49,7 +50,7 @@ export class LineSync {
     switch (job.kind) {
       case 'maintain': {
         const loadDirectory = directory ?? onceDirectory(() => this.deps.service.directory());
-        for (const s of await this.deps.state.sources()) {
+        for (const s of await maintainSources(this.deps.state, job)) {
           if (s.kind !== 'line') continue;
           await this.run(s.dataSourceId, 'maintain', loadDirectory).catch((err: unknown) => {
             this.deps.log?.({ msg: 'line_maintain_failed', dataSourceId: s.dataSourceId, error: String(err) });

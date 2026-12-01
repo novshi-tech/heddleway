@@ -1,5 +1,6 @@
 import type { TopicIndexService } from '../../app/service';
 import { onceDirectory, type DirectoryLoader } from '../directory-once';
+import { maintainSources } from '../maintain-scope';
 import { replaceSharedCredential, syncSharedReaders, type ServiceDataSource, type SpaceMember } from '../../domain';
 import type { ConnectorStateStore } from '../../store/connector-state';
 import { GatewayAuthError } from '../../ports/gateway';
@@ -47,7 +48,7 @@ export class GraphMailSync {
         const loadDirectory = directory ?? onceDirectory(() => this.deps.service.directory());
         // 1 つのデータソースの失敗でほかの手入れを止めない（失敗したものは次の見回りでまた試す）
         let failed = 0;
-        for (const s of await this.deps.state.sources()) {
+        for (const s of await maintainSources(this.deps.state, job)) {
           await this.guard(s.dataSourceId, (ctx) => this.maintain(ctx), { directory: loadDirectory }).catch((err: unknown) => {
             failed++;
             this.deps.log?.({ msg: 'maintain_failed', dataSourceId: s.dataSourceId, error: String(err) });
