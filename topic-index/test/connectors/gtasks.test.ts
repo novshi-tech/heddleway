@@ -473,6 +473,30 @@ describe('H9 Google Tasks の取り込み（見回り）', () => {
     expect(await state.source(dsId)).toMatchObject({ status: 'broken' });
   });
 
+  it('H9 リストが消えたら、まだ閉じていない写しを全部閉じる（消したタスクと同じ）。試し直しでも二重にしない。リストが戻れば開き直る', async () => {
+    gt.put('L_murmur', gtask({ id: 'T1', title: '見積を取る', at: '2026-11-11T00:00:10.000Z' }));
+    gt.put('L_murmur', gtask({ id: 'T2', title: '請求書を送る', at: '2026-11-11T00:00:20.000Z' }));
+    await sync.handle({ kind: 'setup', dataSourceId: dsId });
+    expect((await threads()).map((t) => t.closedAtSource)).toEqual([false, false]);
+    now = '2026-11-11T00:05:00.000Z';
+    gt.listsInfo.splice(1, 1);
+    await sync.handle({ kind: 'maintain' });
+    expect(await state.source(dsId)).toMatchObject({ status: 'broken', reason: expect.stringMatching(/見つからない/) });
+    expect((await threads()).map((t) => t.closedAtSource)).toEqual([true, true]);
+    expect(logs.find((l) => l.msg === 'task_list_gone_closed')).toMatchObject({ dataSourceId: dsId, closed: 2 });
+    // 1 時間後の試し直しでも消えたまま: 閉じたものは変わらない
+    const seq = (await made.service.state()).lastSeq;
+    now = '2026-11-11T01:10:00.000Z';
+    await sync.handle({ kind: 'maintain' });
+    expect((await made.service.state()).lastSeq).toBe(seq);
+    // リストが戻れば、全部読み直しの写しで開き直る
+    gt.listsInfo.push({ id: 'L_murmur', title: 'Murmur' });
+    now = '2026-11-11T02:20:00.000Z';
+    await sync.handle({ kind: 'maintain' });
+    expect(await state.source(dsId)).toMatchObject({ status: 'ok' });
+    expect((await threads()).map((t) => t.closedAtSource)).toEqual([false, false]);
+  });
+
   it('同意の問題なら broken にして止め、見回りで試し直す（1 時間おき）。外したものは何もせず、外す仕事も消すものがない', async () => {
     await sync.handle({ kind: 'setup', dataSourceId: dsId });
     gt.authBroken = true;
