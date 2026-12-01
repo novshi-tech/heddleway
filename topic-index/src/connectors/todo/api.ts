@@ -1,7 +1,7 @@
 import type { UpstreamCall } from '../../ports/gateway';
 import { GatewayGraphApi, GRAPH_ORIGIN, GraphError, graphRequest, type CreatedSubscription, type GraphMe } from '../graph/api';
 import { DeltaPage } from '../graph/message';
-import { TodoListsPage, type TodoTaskList } from './task';
+import { TodoListsPage, TodoTaskList } from './task';
 
 // To Do の読み取り（ゲートウェイの REST 経由。0039）。本体が To Do に対してするのは、読み取りと購読の管理だけ。
 // タスクを作る・変える・完了にするのはスタンド（ゲートウェイの graph でスタンドが書き、本体には record_sent で記録する）。
@@ -11,6 +11,8 @@ export interface TodoApi {
   me(): Promise<GraphMe>;
   /** 本人のタスクのリスト */
   lists(): Promise<TodoTaskList[]>;
+  /** 本人のタスクのリスト 1 つ。なければ（消された）null */
+  list(listId: string): Promise<TodoTaskList | null>;
   /** タスクの delta の最初（リストの全部） */
   deltaStart(listId: string): Promise<DeltaPage>;
   /** nextLink か deltaLink の続き */
@@ -45,6 +47,15 @@ export class GatewayTodoApi implements TodoApi {
       path = next?.startsWith(`${GRAPH_ORIGIN}/`) ? next.slice(GRAPH_ORIGIN.length) : undefined;
     }
     return out;
+  }
+
+  async list(listId: string): Promise<TodoTaskList | null> {
+    try {
+      return TodoTaskList.parse(await this.call('GET', `/v1.0/me/todo/lists/${encodeURIComponent(listId)}`));
+    } catch (err) {
+      if (err instanceof GraphError && err.status === 404) return null;
+      throw err;
+    }
   }
 
   /**

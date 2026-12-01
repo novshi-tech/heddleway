@@ -10,6 +10,7 @@ import { GtasksError, type GtasksApi } from './api';
 import { normalizeGtask } from './normalize';
 import { advanceCursor, finalCursor, isListCheckDue, MAX_PAGES_PER_RUN, planPoll, planRead } from './plan';
 import { GtasksTask, listDisplayName } from './task';
+import { closeGoneList, TaskListGone } from '../task-list-gone';
 
 // Google Tasks の取り込み（0041）。変更の通知はなく、5 分ごとの見回り（maintain）でリストごとに updatedMin の差分を読む。
 // つないだ直後（setup）はリストを全部読む。写しは冪等（同じ値なら何もしない）なので、同じタスクが 2 度来ても二重にならない。
@@ -89,6 +90,7 @@ export class GtasksSync {
         this.deps.log?.({ msg: 'connector_disconnect_unclean', dataSourceId, reason: err.message });
         return;
       }
+      if (err instanceof TaskListGone) await closeGoneList(this.deps, dataSourceId, 'gtasks');
       await this.deps.state.putSource({ ...latest, status: 'broken', reason: err.message, lastRetryAt: this.deps.now() });
       this.deps.log?.({ msg: 'connector_broken', dataSourceId, reason: err.message });
     }
@@ -124,7 +126,7 @@ export class GtasksSync {
 
   /**
    * Google Tasks の側でリストの名前が変わっていれば、データソースの名前を直す。変わったら true。
-   * リストがなくなっていれば止める（broken。本人に伝わる）
+   * リストがなくなっていれば、写しを全部閉じて止める（broken。本人に伝わる）
    */
   private async refreshList(ctx: Ctx): Promise<boolean> {
     const listId = ctx.ds.connector.listId;
@@ -140,8 +142,8 @@ export class GtasksSync {
     return true;
   }
 
-  private listGone(ctx: Ctx): GatewayAuthError {
-    return new GatewayAuthError(`Google Tasks のリスト ${ctx.ds.connector.listName} が見つからない（消したか、見えなくなった）`);
+  private listGone(ctx: Ctx): TaskListGone {
+    return new TaskListGone(`Google Tasks のリスト ${ctx.ds.connector.listName} が見つからない（消したか、見えなくなった）`);
   }
 
   /**

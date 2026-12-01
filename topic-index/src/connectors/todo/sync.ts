@@ -2,6 +2,7 @@ import type { TopicIndexService } from '../../app/service';
 import { onceDirectory, type DirectoryLoader } from '../directory-once';
 import { renameTaskList, type ServiceDataSource } from '../../domain';
 import { GatewayAuthError } from '../../ports/gateway';
+import { closeGoneList, TaskListGone } from '../task-list-gone';
 import type { ConnectorStateStore } from '../../store/connector-state';
 import { GraphError } from '../graph/api';
 import type { SyncJob, SyncQueue } from '../graph/jobs';
@@ -96,6 +97,7 @@ export class TodoSync {
         this.deps.log?.({ msg: 'connector_disconnect_unclean', dataSourceId, reason: err.message });
         return;
       }
+      if (err instanceof TaskListGone) await closeGoneList(this.deps, dataSourceId, 'todo');
       await this.deps.state.putSource({ ...latest, status: 'broken', reason: err.message, lastRetryAt: this.deps.now() });
       this.deps.log?.({ msg: 'connector_broken', dataSourceId, reason: err.message });
     }
@@ -117,11 +119,13 @@ export class TodoSync {
 
   /**
    * To Do の側でリストの名前が変わっていれば、データソースの名前と写しの statusLabel を直す（位置を捨てて読み直し、写しを直す。写しは冪等）。
-   * リストがなくなっていれば止める（broken。本人に伝わる）
+   * リストがなくなっていれば、写しを全部閉じて止める（broken。本人に伝わる）
    */
   private async refreshList(ctx: Ctx): Promise<void> {
-    const list = (await (await this.api(ctx)).lists()).find((l) => l.id === ctx.ds.connector.listId);
-    if (!list) throw new GatewayAuthError(`To Do のリスト ${ctx.ds.connector.listName} が見つからない（消したか、見えなくなった）`);
+    const api = await this.api(ctx);
+    // 一覧はページの上限で切れることがあるので、一覧になければ 1 つ取りに行って確かめる（404 = 消された）
+    const list = (await api.lists()).find((l) => l.id === ctx.ds.connector.listId) ?? (await api.list(ctx.ds.connector.listId));
+    if (!list) throw new TaskListGone(`To Do のリスト ${ctx.ds.connector.listName} が見つからない（消したか、見えなくなった）`);
     if (list.displayName === ctx.ds.connector.listName) return;
     const { result } = await this.deps.service.changeMaster(null, 'To Do のリストの名前が変わった', (d) => renameTaskList(d, ctx.ds.id, list.displayName));
     if (!result) return;

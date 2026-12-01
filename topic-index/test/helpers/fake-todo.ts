@@ -48,6 +48,11 @@ export class FakeTodo implements TodoApi {
     return this.listsInfo;
   }
 
+  async list(listId: string) {
+    this.check(`list ${listId}`);
+    return this.listsInfo.find((l) => l.id === listId) ?? null;
+  }
+
   async deltaStart(listId: string): Promise<DeltaPage> {
     this.check(`deltaStart ${listId}`);
     return this.page(listId, 0);

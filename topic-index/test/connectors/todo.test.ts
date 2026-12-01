@@ -150,6 +150,24 @@ describe('H9 To Do のキューの仕事', () => {
     expect(await threads()).toHaveLength(25);
   });
 
+  it('H9 リストが消えたら、まだ閉じていない写しを全部閉じて broken にする。一覧に出なくても 1 つ取れれば続ける', async () => {
+    todo.put('L_murmur', todoTask({ id: 'T1', title: '見積を取る', at: '2026-11-08T00:01:00Z' }));
+    todo.put('L_murmur', todoTask({ id: 'T2', title: '請求書を送る', at: '2026-11-08T00:02:00Z' }));
+    await sync.handle({ kind: 'setup', dataSourceId: dsId });
+    // 一覧（ページの上限で切れたつもり）に出なくても、1 つ取れればリストはある
+    const real = todo.lists.bind(todo);
+    todo.lists = async () => (await real()).filter((l) => l.id !== 'L_murmur');
+    await sync.handle({ kind: 'setup', dataSourceId: dsId });
+    expect(await state.source(dsId)).toMatchObject({ status: 'ok' });
+    expect((await threads()).map((t) => t.closedAtSource)).toEqual([false, false]);
+    // 本当に消えた
+    todo.lists = real;
+    todo.listsInfo.splice(1, 1);
+    await sync.handle({ kind: 'setup', dataSourceId: dsId });
+    expect(await state.source(dsId)).toMatchObject({ status: 'broken', reason: expect.stringMatching(/見つからない/) });
+    expect((await threads()).map((t) => t.closedAtSource)).toEqual([true, true]);
+  });
+
   it('同意の問題なら broken にして止め、見回りで試し直す。外したらサブスクリプションを消す', async () => {
     await sync.handle({ kind: 'setup', dataSourceId: dsId });
     todo.authBroken = true;

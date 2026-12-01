@@ -62,6 +62,7 @@ import {
   type IngestOutcome,
   type IngestPolicy,
   type AddressRef,
+  type Channel,
   type MasterChange,
   type PersonalDataSourceInput,
   type MoveTarget,
@@ -94,6 +95,11 @@ export interface ServiceDeps {
   decider?: Decider;
   connectors: Connectors;
   policy: IngestPolicy;
+  /**
+   * そのデータソースの写しを今も取り込んでいるか（外したリストは false）。外したタスクのリストのスレッドは、
+   * ソースの完了が届かないので片付けを許す。なければ全部取り込んでいるとみなす
+   */
+  isFollowed?(dataSourceId: string): Promise<boolean>;
 }
 
 export type IngestResult =
@@ -305,6 +311,26 @@ export class TopicIndexService {
   /** コネクタ・Webhook から来た 1 件（シグナルか状態の写し） */
   async ingestItem(item: InboundItem): Promise<IngestResult | MirrorResult> {
     return isMirror(item) ? this.mirror(item) : this.ingest(item);
+  }
+
+  /**
+   * タスクのリストがソースでなくなった（リストごと消された）とき、そのデータソースのまだ閉じていない写しを全部閉じる。
+   * リストを消すとタスクも消えるので、消したタスクと同じ写し（closed）にする（0039・0041 の消したタスクは閉じる）。
+   * 写しの経路（mirror）を通すので冪等で、リストが戻れば次の読み直しの写しで開き直る。閉じた件数を返す
+   */
+  async closeMirrorsOfDataSource(dataSourceId: string, channel: Channel, sourceRef: string): Promise<number> {
+    const store = this.deps.repo.projections;
+    const req = { dataSourceIds: [dataSourceId], openOnly: false, candidates: false };
+    const { p } = await this.scoped(store.listScope ? () => store.listScope!(req) : null);
+    const keys = Object.values(p.threads)
+      .filter((t) => t.dataSourceId === dataSourceId && t.sourceKey && !t.closedAtSource)
+      .map((t) => t.sourceKey!);
+    let closed = 0;
+    for (const threadKey of keys) {
+      const r = await this.mirror({ kind: 'mirror', dataSourceId, channel, threadKey, fields: { closed: true }, sourceRef });
+      if (r.status === 'mirrored') closed++;
+    }
+    return closed;
   }
 
   // ---- 定期処理（Cron） ----
@@ -561,14 +587,28 @@ export class TopicIndexService {
 
   async dismissThread(userId: string, input: { threadId: string; reason: string }) {
     const { viewer } = await this.viewer(userId);
-    await this.run((p, ctx) => ({ events: dismissThread(p, viewer, ctx.dir, input), result: undefined }), () => this.threadScope({ threadIds: [input.threadId] }));
+    const followed = await this.followed(input.threadId);
+    await this.run((p, ctx) => ({ events: dismissThread(p, viewer, ctx.dir, input, followed(p)), result: undefined }), () => this.threadScope({ threadIds: [input.threadId] }));
     return this.getThread(userId, input.threadId);
   }
 
   async reopenThread(userId: string, input: { threadId: string; reason?: string }) {
     const { viewer } = await this.viewer(userId);
-    await this.run((p, ctx) => ({ events: reopenThread(p, viewer, ctx.dir, input), result: undefined }), () => this.threadScope({ threadIds: [input.threadId] }));
+    const followed = await this.followed(input.threadId);
+    await this.run((p, ctx) => ({ events: reopenThread(p, viewer, ctx.dir, input, followed(p)), result: undefined }), () => this.threadScope({ threadIds: [input.threadId] }));
     return this.getThread(userId, input.threadId);
+  }
+
+  /**
+   * スレッドのデータソースの写しを今も取り込んでいるかを、判断の前に読んでおく（スレッドのデータソースは変わらないので、
+   * 読み直しのたびに引き直さなくてよい）。返すのは投影からスレッドを引いて答える関数
+   */
+  private async followed(threadId: string): Promise<(p: Projections) => boolean> {
+    if (!this.deps.isFollowed) return () => true;
+    const { p } = await this.threadScope({ threadIds: [threadId] });
+    const ds = p.threads[threadId]?.dataSourceId;
+    const followed = ds ? await this.deps.isFollowed(ds) : true;
+    return () => followed;
   }
 
   /** 件名を変える（0050 の決定 4） */
