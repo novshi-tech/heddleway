@@ -95,6 +95,11 @@ export interface ServiceDeps {
   decider?: Decider;
   connectors: Connectors;
   policy: IngestPolicy;
+  /**
+   * そのデータソースの写しを今も取り込んでいるか（外したリストは false）。外したタスクのリストのスレッドは、
+   * ソースの完了が届かないので片付けを許す。なければ全部取り込んでいるとみなす
+   */
+  isFollowed?(dataSourceId: string): Promise<boolean>;
 }
 
 export type IngestResult =
@@ -582,14 +587,28 @@ export class TopicIndexService {
 
   async dismissThread(userId: string, input: { threadId: string; reason: string }) {
     const { viewer } = await this.viewer(userId);
-    await this.run((p, ctx) => ({ events: dismissThread(p, viewer, ctx.dir, input), result: undefined }), () => this.threadScope({ threadIds: [input.threadId] }));
+    const followed = await this.followed(input.threadId);
+    await this.run((p, ctx) => ({ events: dismissThread(p, viewer, ctx.dir, input, followed(p)), result: undefined }), () => this.threadScope({ threadIds: [input.threadId] }));
     return this.getThread(userId, input.threadId);
   }
 
   async reopenThread(userId: string, input: { threadId: string; reason?: string }) {
     const { viewer } = await this.viewer(userId);
-    await this.run((p, ctx) => ({ events: reopenThread(p, viewer, ctx.dir, input), result: undefined }), () => this.threadScope({ threadIds: [input.threadId] }));
+    const followed = await this.followed(input.threadId);
+    await this.run((p, ctx) => ({ events: reopenThread(p, viewer, ctx.dir, input, followed(p)), result: undefined }), () => this.threadScope({ threadIds: [input.threadId] }));
     return this.getThread(userId, input.threadId);
+  }
+
+  /**
+   * スレッドのデータソースの写しを今も取り込んでいるかを、判断の前に読んでおく（スレッドのデータソースは変わらないので、
+   * 読み直しのたびに引き直さなくてよい）。返すのは投影からスレッドを引いて答える関数
+   */
+  private async followed(threadId: string): Promise<(p: Projections) => boolean> {
+    if (!this.deps.isFollowed) return () => true;
+    const { p } = await this.threadScope({ threadIds: [threadId] });
+    const ds = p.threads[threadId]?.dataSourceId;
+    const followed = ds ? await this.deps.isFollowed(ds) : true;
+    return () => followed;
   }
 
   /** 件名を変える（0050 の決定 4） */

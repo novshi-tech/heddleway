@@ -31,24 +31,25 @@ export function visibleSignalOrThrow(p: Projections, viewer: Viewer, signalId: s
 /**
  * タスクのサービスのスレッドは、完了も開き直しもソースで付ける（写しの closed。0039 の決定 3）。
  * 写しが 1 度も届いていないスレッド（記録だけでできて、ソースのタスクに結び付かなかったもの。区切りの取り違えの残り）は、
- * ソースで閉じる手段がないので、片付け・開き直しを許す
+ * ソースで閉じる手段がないので、片付け・開き直しを許す。
+ * リストを外した（もう写さない）データソースのスレッドも、ソースの完了が届かないので許す（sourceFollowed が false。2026-12-01）
  */
-function refuseTask(dir: Directory, t: Thread): void {
+function refuseTask(dir: Directory, t: Thread, sourceFollowed: boolean): void {
   const ds = dir.dataSource(t.dataSourceId);
-  if (isTaskSource(ds) && t.sourceKey != null) throw new DomainError('invalid', `thread ${t.id} is a task in ${ds?.name ?? t.dataSourceId}; complete or reopen it at the source`);
+  if (isTaskSource(ds) && t.sourceKey != null && sourceFollowed) throw new DomainError('invalid', `thread ${t.id} is a task in ${ds?.name ?? t.dataSourceId}; complete or reopen it at the source`);
 }
 
-export function dismissThread(p: Projections, viewer: Viewer, dir: Directory, input: { threadId: string; reason: string }): DraftEvent[] {
+export function dismissThread(p: Projections, viewer: Viewer, dir: Directory, input: { threadId: string; reason: string }, sourceFollowed = true): DraftEvent[] {
   const t = visibleThreadOrThrow(p, viewer, input.threadId);
-  refuseTask(dir, t);
+  refuseTask(dir, t, sourceFollowed);
   if (!input.reason.trim()) throw new DomainError('invalid', 'reason is required');
   if (t.dismissed) return [];
   return [draft('ThreadDismissed', { threadId: t.id, actorUserId: viewer.userId, reason: input.reason })];
 }
 
-export function reopenThread(p: Projections, viewer: Viewer, dir: Directory, input: { threadId: string; reason?: string }): DraftEvent[] {
+export function reopenThread(p: Projections, viewer: Viewer, dir: Directory, input: { threadId: string; reason?: string }, sourceFollowed = true): DraftEvent[] {
   const t = visibleThreadOrThrow(p, viewer, input.threadId);
-  refuseTask(dir, t);
+  refuseTask(dir, t, sourceFollowed);
   if (!t.dismissed) return [];
   return [draft('ThreadReopened', { threadId: t.id, actorUserId: viewer.userId, reason: input.reason })];
 }

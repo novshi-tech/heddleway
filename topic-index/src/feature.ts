@@ -111,6 +111,8 @@ function build(config: TopicIndexConfig): TopicIndexService {
     newId: randomIds,
     decider: threading === 'ai' ? new AiDecider(new AnthropicLlm({ apiKey: config.anthropicApiKey! }), config.claudeModel) : undefined,
     connectors,
+    // 外したリスト（取り込みの状態が disconnected）だけ false。状態のないデータソース（seed）は取り込んでいるとみなす
+    isFollowed: async (dataSourceId) => (await new D1ConnectorState(db).source(dataSourceId))?.status !== 'disconnected',
     policy: {
       recentThreadLimit: config.recentThreadLimit ?? DEFAULT_POLICY.recentThreadLimit,
       candidateWindowDays: DEFAULT_POLICY.candidateWindowDays,

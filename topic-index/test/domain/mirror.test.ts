@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   deriveViewer,
+  dismissThread,
+  reopenThread,
   directionOf,
   Directory,
   draft,
@@ -133,6 +135,20 @@ describe('状態の写し（planMirror）', () => {
     expect(t).toMatchObject({ dataSourceId: 'ds_tasks_alice', title: 'DEV-12 の調査', source: { due: '2026-10-20', statusLabel: 'Murmur' } });
     expect(assigneeOf(dir, t)).toBeNull();
     expect(() => planMirror(log.state(), ctx, { kind: 'mirror', dataSourceId: 'ds_tasks_alice', channel: 'jira', threadKey: 'x', fields: {}, sourceRef: 'r' })).toThrow(/is todo, not jira/);
+  });
+
+  it('H9 タスクのスレッドの片付け・再開はソースで付ける。ただしリストを外した（もう写さない）なら片付けられる', () => {
+    const log = new EventLog();
+    const plan = planMirror(log.state(), ctxAt(), { kind: 'mirror', dataSourceId: 'ds_tasks_alice', channel: 'todo', threadKey: 'AAMk2', fields: { title: 'テスト', holders: ['alice@ubs.example'] }, sourceRef: 'todo:AAMk2:1' });
+    if (plan.kind !== 'mirrored') throw new Error('unreachable');
+    log.push(plan.events, '2026-10-16T09:00:00.000Z');
+    const input = { threadId: plan.threadId, reason: 'リストを消した' };
+    expect(() => dismissThread(log.state(), alice, dir, input)).toThrow(/complete or reopen it at the source/);
+    const events = dismissThread(log.state(), alice, dir, input, false);
+    expect(events.map((e) => e.type)).toEqual(['ThreadDismissed']);
+    log.push(events, '2026-10-16T10:00:00.000Z');
+    expect(() => reopenThread(log.state(), alice, dir, { threadId: plan.threadId })).toThrow(/at the source/);
+    expect(reopenThread(log.state(), alice, dir, { threadId: plan.threadId }, false).map((e) => e.type)).toEqual(['ThreadReopened']);
   });
 });
 
