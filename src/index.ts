@@ -28,7 +28,7 @@ import { consentPage, consentSubmit, disableFeature, userPage } from "./web/feat
 import { confirmRevoke, revoke } from "./web/grants";
 import { adminPage as adminLocalServices, confirmRemove as confirmRemoveLocal, pairPage, pairSubmit, remove as removeLocal, settingsPage, settingsSubmit } from "./web/tunnel";
 import { login, LOGIN_CALLBACK_PATH, loginCallback, logout, renewedSessionCookie, SESSION_COOKIE } from "./web/session";
-import { downloadPlugin, setup, SETUP_PATH } from "./web/setup";
+import { downloadPlugin, saveSkillsSetting, setup, SETUP_PATH, SKILLS_SETTING_PATH } from "./web/setup";
 
 import "./topic-index-feature";
 
@@ -62,6 +62,7 @@ const ROUTES: Route[] = [
   ["GET", "/", home],
   ["GET", "/connections", connections],
   ["GET", SETUP_PATH, setup],
+  ["POST", SKILLS_SETTING_PATH, saveSkillsSetting],
   ["GET", /^\/plugins\/([a-z0-9][a-z0-9-]*)\.zip$/, (request, env, [name]) => downloadPlugin(request, env, name)],
   ["GET", "/connections/new", chooseService],
   ["GET", /^\/connections\/new\/([a-z0-9][a-z0-9-]*)$/, (request, env, [service]) => connectForm(request, env, service)],

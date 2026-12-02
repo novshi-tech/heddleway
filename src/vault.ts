@@ -145,6 +145,16 @@ export class UserVault extends DurableObject<Env> {
     for (const name of formerNames) await this.ctx.storage.delete(`consent:${name}`);
   }
 
+  // The user's own settings at this gateway, under "pref:" (e.g. "skills:builtin", src/skills.ts).
+  // undefined when never set.
+  async preference(key: string): Promise<boolean | undefined> {
+    return this.ctx.storage.get<boolean>(`pref:${key}`);
+  }
+
+  async setPreference(key: string, value: boolean): Promise<void> {
+    await this.ctx.storage.put(`pref:${key}`, value);
+  }
+
   async remove(id: string): Promise<boolean> {
     return this.ctx.storage.delete(`cred:${id}`);
   }
