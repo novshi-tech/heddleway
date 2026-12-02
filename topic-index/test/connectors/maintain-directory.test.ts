@@ -77,6 +77,23 @@ describe('見回りのマスタの読み込み', () => {
     expect(loads()).toBe(1);
   });
 
+  it('dataSourceId のある maintain は、そのデータソースだけを手入れする（全部を読まない）', async () => {
+    for (const name of ['graph', 'todo', 'gtasks', 'jira', 'teams'] as const) {
+      const { syncs } = await setup();
+      const state = (syncs[name] as unknown as { deps: { state: MemoryConnectorState } }).deps.state;
+      const touched: string[] = [];
+      let listed = 0;
+      const source = state.source.bind(state);
+      const sources = state.sources.bind(state);
+      state.source = async (id: string) => (touched.push(id), source(id));
+      state.sources = async () => (listed++, sources());
+      const target = name === 'graph' ? 'ds_outlook_2' : `ds_${name}_2`;
+      await syncs[name].handle({ kind: 'maintain', dataSourceId: target });
+      expect(listed, name).toBe(0);
+      expect(new Set(touched), name).toEqual(new Set([target]));
+    }
+  });
+
   it('maintain 以外の仕事は、仕事ごとに読む（使い回さない）', async () => {
     const { syncs, loads } = await setup();
     await syncs.teams.handle({ kind: 'sync', dataSourceId: 'ds_teams_1', folder: 'inbox' });
@@ -119,6 +136,45 @@ describe('組み立て（createTopicIndex）の見回り', () => {
     await handlers.queue(batch, { waitUntil: () => undefined } as unknown as ExecutionContext);
     expect(acked).toEqual(['ack']);
     expect(masterLoads).toBe(1);
+  });
+});
+
+describe('組み立て（createTopicIndex）の見回りの分割', () => {
+  let close: (() => Promise<void>) | undefined;
+  afterAll(() => close?.());
+
+  it('キューがあれば、Cron の maintain をデータソースごとの maintain に分けて積み、自分では手入れしない（マスタも読まない）', async () => {
+    const local = await localD1Raw();
+    close = local.close;
+    let masterLoads = 0;
+    const counting = new Proxy(local.d1, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target) as unknown;
+        if (prop === 'prepare') return (query: string) => {
+          if (/^\s*select\b[^]*\bfrom\s+"?master"?(?![_\w])/i.test(query)) masterLoads++;
+          return target.prepare(query);
+        };
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as D1Database;
+    const state = new D1ConnectorState(drizzle(local.d1) as Db);
+    const kinds = ['outlook', 'todo', 'gtasks', 'gmail', 'jira', 'teams'] as const;
+    for (const kind of kinds) for (const n of [1, 2]) await state.putSource({ ...source(`ds_${kind}_${n}`, kind), kind });
+    const gateway = { upstream: async () => { throw new Error('分けるだけの仕事はゲートウェイを呼ばない'); } } as unknown as GatewayPort;
+    const sent: unknown[][] = [];
+    const queue = { send: async () => { throw new Error('sendBatch で積む'); }, sendBatch: async (msgs: { body: unknown }[]) => void sent.push(msgs.map((m) => m.body)) } as unknown as Queue<never>;
+    const handlers = createTopicIndex(
+      { db: counting, anthropicApiKey: 'k', claudeModel: 'm', queue, connectors: { publicUrl: 'https://gw.test/topic-index', gateway, webhookKey: 'wk' } },
+      async () => null,
+    );
+    const acked: string[] = [];
+    const batch = { messages: [{ body: { kind: 'maintain' }, ack: () => acked.push('ack'), retry: () => acked.push('retry') }] } as unknown as MessageBatch<unknown>;
+    masterLoads = 0;
+    await handlers.queue(batch, { waitUntil: () => undefined } as unknown as ExecutionContext);
+    expect(acked).toEqual(['ack']);
+    expect(masterLoads).toBe(0);
+    const byId = (a: { dataSourceId: string }, b: { dataSourceId: string }) => a.dataSourceId.localeCompare(b.dataSourceId);
+    expect((sent.flat() as { dataSourceId: string }[]).sort(byId)).toEqual(kinds.flatMap((kind) => [1, 2].map((n) => ({ kind: 'maintain', dataSourceId: `ds_${kind}_${n}` }))).sort(byId));
   });
 });
 

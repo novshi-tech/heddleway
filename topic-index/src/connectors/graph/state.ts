@@ -22,6 +22,8 @@ export interface JiraCursor {
   readersSyncedAt?: string;
   /** 登録したときの受け口の URL の SHA-256（URL は秘密を含むので平文は持たない）。今のと違えば登録し直す（0023 の段取り 4）。古い記録にはない */
   webhookUrlHash?: string;
+  /** Webhook の登録をすべて断られた時刻（上限など）。REGISTER_RETRY_MINUTES の間は試し直さない。登録できたら消す */
+  webhookRejectedAt?: string;
   /**
    * ページの上限で止めた差分の続き。同じ JQL（startedAt と keys で決まる）の検索のページの位置から再開する。
    * 読み終えるまで syncedUntil は進めない

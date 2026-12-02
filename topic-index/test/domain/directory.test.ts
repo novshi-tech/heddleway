@@ -2,8 +2,47 @@ import { describe, expect, it } from 'vitest';
 import { canonicalJson, canReadDataSource, deriveViewer, Directory, isOurs, Seed, seedProblems, type SeedInput } from '../../src/domain';
 import { bearerToken } from '../../src/auth/bearer';
 import { dir, seed } from '../helpers/world';
+import { deepFreeze } from '../../src/store/freeze';
 
 describe('Directory', () => {
+  it('凍ったマスタは索引で引き、凍っていないマスタとすべての検索で同じ結果を返す', () => {
+    const frozen = new Directory(deepFreeze(structuredClone(seed)));
+    const draft = new Directory(structuredClone(seed));
+    const ats = [undefined, '2025-06-01T00:00:00Z', '2026-06-01T00:00:00Z'];
+    const ids = (xs: { id: string }[]) => [...xs.map((x) => x.id), 'nope'];
+    for (const id of [...ids(seed.contacts), ...seed.contactAliases.map((a) => a.id)]) expect(frozen.contact(id)).toEqual(draft.contact(id));
+    for (const id of ids(seed.dataSources)) {
+      expect(frozen.dataSource(id)).toEqual(draft.dataSource(id));
+      expect(frozen.listOfDataSource(id)).toEqual(draft.listOfDataSource(id));
+    }
+    for (const id of ids(seed.lists)) {
+      expect(frozen.list(id)).toEqual(draft.list(id));
+      expect(frozen.readersOfList(id)).toEqual(draft.readersOfList(id));
+      expect(frozen.readerContactsOfList(id)).toEqual(draft.readerContactsOfList(id));
+    }
+    for (const id of ids(seed.credentialRefs)) expect(frozen.credentialRef(id)).toEqual(draft.credentialRef(id));
+    for (const id of ids(seed.users)) {
+      expect(frozen.user(id)).toEqual(draft.user(id));
+      expect(frozen.contactOfUser(id)).toEqual(draft.contactOfUser(id));
+      expect(frozen.listIdsOfUser(id)).toEqual(draft.listIdsOfUser(id));
+    }
+    for (const a of seed.addresses) {
+      expect(frozen.address(a.id)).toEqual(draft.address(a.id));
+      for (const at of ats) {
+        for (const value of [a.value, a.value.toUpperCase()]) expect(frozen.findAddress({ channel: a.channel, value }, at)).toEqual(draft.findAddress({ channel: a.channel, value }, at));
+        for (const channel of [undefined, a.channel, 'line' as const]) expect(frozen.addressesOfContact(a.contactId, channel, at)).toEqual(draft.addressesOfContact(a.contactId, channel, at));
+      }
+    }
+  });
+
+  it('索引で引いた配列を書き換えても、次の検索に響かない', () => {
+    const frozen = new Directory(deepFreeze(structuredClone(seed)));
+    const listId = seed.lists[0]!.id;
+    const before = frozen.readersOfList(listId);
+    frozen.readersOfList(listId).push('x');
+    expect(frozen.readersOfList(listId)).toEqual(before);
+  });
+
   it('Address は期間付きで、大文字小文字を区別しない', () => {
     expect(dir.contactIdOfAddress({ channel: 'email', value: 'OLD@dave.example' }, '2025-06-01T00:00:00Z')).toBe('p_dave');
     expect(dir.contactIdOfAddress({ channel: 'email', value: 'old@dave.example' }, '2026-06-01T00:00:00Z')).toBeNull();

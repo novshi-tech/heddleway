@@ -153,16 +153,16 @@ describe('H3 H8 Teams の同期（偽の Teams）', () => {
       expect(ts[0]!.signalIds).toHaveLength(2);
     });
 
-    it('見回り: 10 分おきに走査、60 分ごとに読者を写し直す。外れた人は読者から外れる', async () => {
+    it('見回り: 30 分おきに走査、60 分ごとに読者を写し直す。外れた人は読者から外れる', async () => {
       now = at(1);
       await ctx.sync.handle({ kind: 'setup', dataSourceId: ctx.ds.id });
       teams.memberList = teams.memberList.filter((m) => m.userId !== 'oid-bob');
       const calls = () => teams.calls.filter((c) => c.startsWith('messages')).length;
       const before = calls();
-      now = at(5);
+      now = at(25);
       await ctx.sync.handle({ kind: 'maintain' });
       expect(calls()).toBe(before);
-      now = at(12);
+      now = at(32);
       await ctx.sync.handle({ kind: 'maintain' });
       expect(calls()).toBe(before + 1);
       expect(await readers()).toEqual([`entra_${TENANT}_oid-alice`, `entra_${TENANT}_oid-bob`]);

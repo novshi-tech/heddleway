@@ -4,8 +4,11 @@ import { z } from 'zod';
 // リフレッシュトークンの入れ替わりも delta の cursor も直列になる（0024 の決定 2）。
 
 export const SyncJob = z.discriminatedUnion('kind', [
-  /** Cron: 全データソースのサブスクリプションの手入れと、保険の delta */
-  z.object({ kind: z.literal('maintain') }),
+  /**
+   * Cron: サブスクリプションの手入れと、保険の delta。dataSourceId がなければ全データソース。キューがあるときは、Cron の 1 回を
+   * データソースごとの仕事に分けて積み直す（1 回の処理の CPU 時間を小さくし、通知の sync を長く待たせない）
+   */
+  z.object({ kind: z.literal('maintain'), dataSourceId: z.string().optional() }),
   /** つないだ直後・broken からの戻り: サブスクリプションを作り、delta の初回を読み流す */
   z.object({ kind: z.literal('setup'), dataSourceId: z.string() }),
   /**

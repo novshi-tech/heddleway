@@ -1,5 +1,6 @@
 import type { TopicIndexService } from '../../app/service';
 import { onceDirectory, type DirectoryLoader } from '../directory-once';
+import { maintainSources } from '../maintain-scope';
 import { syncSharedReaders, type ServiceDataSource } from '../../domain';
 import type { ConnectorStateStore } from '../../store/connector-state';
 import { GatewayAuthError } from '../../ports/gateway';
@@ -45,7 +46,7 @@ export class JiraSync {
       case 'maintain': {
         const loadDirectory = directory ?? onceDirectory(() => this.deps.service.directory());
         let failed = 0;
-        for (const s of await this.deps.state.sources()) {
+        for (const s of await maintainSources(this.deps.state, job)) {
           if (s.kind !== 'jira') continue;
           await this.guard(s.dataSourceId, (ctx) => this.maintain(ctx), { allowDisconnected: true, directory: loadDirectory }).catch((err: unknown) => {
             failed++;
@@ -143,7 +144,10 @@ export class JiraSync {
     }
     // 寿命は 30 日。延長の結果で正しい期限に置き換える
     const expiresAt = ids.length > 0 ? ((await api.refreshWebhooks(ctx.ds.connector.cloudId, ids)) ?? null) : null;
-    await this.put(ctx, { jira: { ...this.cursor(ctx), webhookIds: ids, webhookExpiresAt: expiresAt, webhookUrlHash: await sha256Hex(url) } });
+    const { webhookRejectedAt: _, ...cursorNow } = this.cursor(ctx);
+    await this.put(ctx, {
+      jira: { ...cursorNow, webhookIds: ids, webhookExpiresAt: expiresAt, webhookUrlHash: await sha256Hex(url), ...(ids.length === 0 ? { webhookRejectedAt: this.deps.now() } : {}) },
+    });
   }
 
   private async refresh(ctx: Ctx): Promise<void> {

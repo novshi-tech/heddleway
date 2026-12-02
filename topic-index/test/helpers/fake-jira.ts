@@ -22,6 +22,8 @@ export class FakeJira implements JiraApi {
     { accountId: 'acct-app', accountType: 'app', active: true },
   ];
   private webhookSeq = 0;
+  /** 登録できる Webhook の数（本物はアプリ × ユーザーで 5 個） */
+  webhookLimit = Infinity;
 
   constructor(
     readonly now: () => string,
@@ -87,6 +89,7 @@ export class FakeJira implements JiraApi {
     return specs.map((spec) => {
       if (other) return { errors: [`Only a single URL per user is allowed to be registered via REST API. The currently used URL: ${other.url}`] };
       if (/\bwatcher\b/.test(spec.jqlFilter)) return { errors: ['Clause watcher is unsupported'] };
+      if (this.webhooks.size >= this.webhookLimit) return { errors: ['A maximum of 5 webhooks is allowed per app per user.'] };
       const id = ++this.webhookSeq;
       this.webhooks.set(id, { url, spec, expiresAt: this.after(30) });
       return { id };

@@ -94,6 +94,9 @@ export interface TopicIndexHandlers {
   isHome(userId: string): Promise<boolean>;
 }
 
+/** Queues の sendBatch の 1 回の上限（100 件） */
+const MAX_SEND_BATCH = 100;
+
 const CHANNELS = ['email', 'slack', 'line', 'jira', 'bitbucket'] as const;
 
 /** 組み立て（IO の配線）。D1 はバインディングなので接続を張ったり閉じたりしない */
@@ -278,6 +281,14 @@ function buildConnectors(config: TopicIndexConfig, service: TopicIndexService, w
   });
   sync = {
     async handle(job) {
+      // Cron の見回りは、キューがあればデータソースごとの仕事に分けて積み直す。全部を 1 回でこなすと CPU 時間と経過時間が
+      // データソースの数に比例して伸び、その間は通知の sync も待たされる。分ければ 1 つの失敗・打ち切りがほかを巻き込まない
+      if (job.kind === 'maintain' && job.dataSourceId === undefined && config.queue) {
+        const jobs: SyncJob[] = (await state.sources()).map((s) => ({ kind: 'maintain', dataSourceId: s.dataSourceId }));
+        for (let i = 0; i < jobs.length; i += MAX_SEND_BATCH) await config.queue.sendBatch(jobs.slice(i, i + MAX_SEND_BATCH).map((body) => ({ body })));
+        log({ msg: 'maintain_fanout', jobs: jobs.length });
+        return;
+      }
       // 見回りは、マスタを 1 回だけ読んで全コネクタの全データソースで使い回す
       const directory = job.kind === 'maintain' ? onceDirectory(() => service.directory()) : undefined;
       await graph.handle(job, directory);

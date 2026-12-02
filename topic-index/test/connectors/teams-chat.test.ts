@@ -241,16 +241,16 @@ describe('H3 H8 Teams のチャットの同期（偽の Teams）', () => {
     expect(direct[0]!.signalIds.map((id) => p.signals[id]!.body)).toEqual(['本文 d1', '本文 d2', '本文 d3']);
   });
 
-  it('見回り: 10 分おきにチャットの一覧を見て、前に読んだあとに動いたチャットだけを読む。通知のない新しいチャットも拾う', async () => {
+  it('見回り: 30 分おきにチャットの一覧を見て、前に読んだあとに動いたチャットだけを読む。通知のない新しいチャットも拾う', async () => {
     now = at(1);
     await ctx.sync.handle({ kind: 'setup', dataSourceId: ctx.ds.id });
     fake.addChat({ id: '19:new@unq.gbl.spaces', chatType: 'oneOnOne', tenantId: TN }, [{ userId: 'oid-alice', tenantId: TN }, { userId: 'oid-erin', tenantId: TN }]);
     fake.post('19:new@unq.gbl.spaces', message('n1', 6, { from: from('oid-erin') }));
     fake.calls.length = 0;
-    now = at(5);
+    now = at(25);
     await ctx.sync.handle({ kind: 'maintain' });
     expect(fake.calls.filter((c) => c.startsWith('chats'))).toHaveLength(0);
-    now = at(12);
+    now = at(32);
     await ctx.sync.handle({ kind: 'maintain' });
     expect(fake.calls.filter((c) => c.startsWith('messages')).map((c) => c.split(' ')[1])).toEqual(['19:new@unq.gbl.spaces']);
     expect(Object.values((await ctx.service.state()).signals).map((s) => s.body)).toContain('本文 n1');
