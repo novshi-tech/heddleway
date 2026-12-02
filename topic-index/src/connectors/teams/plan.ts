@@ -6,8 +6,8 @@ import type { ChannelMember, ChannelMessage, ChannelReply } from './message';
 
 /** 一覧の並びは厳密ではない（数時間の逆転。S0）ので、前回の同期からこれだけ重ねて読む。二重は sourceRef の重複排除で落ちる */
 export const OVERLAP_MINUTES = 24 * 60;
-/** 通知を落としても、この間隔で走査する（保険） */
-export const SAFETY_SYNC_MINUTES = 10;
+/** 通知を落としても、この間隔で走査する（保険）。通知（サブスクリプション）で読むのが本筋なので Outlook と同じ 30 分 */
+export const SAFETY_SYNC_MINUTES = 30;
 /** 1 回の仕事で読むページ（50 件）の上限 */
 export const MAX_PAGES_PER_JOB = 10;
 /** 読者の同期の間隔 */

@@ -144,7 +144,10 @@ export class JiraSync {
     }
     // 寿命は 30 日。延長の結果で正しい期限に置き換える
     const expiresAt = ids.length > 0 ? ((await api.refreshWebhooks(ctx.ds.connector.cloudId, ids)) ?? null) : null;
-    await this.put(ctx, { jira: { ...this.cursor(ctx), webhookIds: ids, webhookExpiresAt: expiresAt, webhookUrlHash: await sha256Hex(url) } });
+    const { webhookRejectedAt: _, ...cursorNow } = this.cursor(ctx);
+    await this.put(ctx, {
+      jira: { ...cursorNow, webhookIds: ids, webhookExpiresAt: expiresAt, webhookUrlHash: await sha256Hex(url), ...(ids.length === 0 ? { webhookRejectedAt: this.deps.now() } : {}) },
+    });
   }
 
   private async refresh(ctx: Ctx): Promise<void> {

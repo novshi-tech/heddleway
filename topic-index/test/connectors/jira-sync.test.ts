@@ -51,18 +51,29 @@ describe('H9 Jira の計画（純関数）', () => {
     expect(webhookFilter('project = SPW')).toBe('project = SPW');
   });
 
-  it('見回り: 登録がなければ登録、期限の 7 日前から延長、10 分おきに差分。broken は 60 分おきに試し直す', () => {
+  it('見回り: 登録がなければ登録、期限の 7 日前から延長。差分は Webhook が生きていれば 30 分、なければ 10 分おき。broken は 60 分おきに試し直す', () => {
     const base: SourceState = { kind: 'jira', dataSourceId: 'd', userId: 'u', gatewayCredentialId: 'g', status: 'ok', reason: null, folders: {}, connectedAt: at(0), lastSyncAt: at(0), lastRetryAt: null };
     expect(planJiraMaintenance({ ...base, jira: { syncedUntil: at(0), webhookIds: [], webhookExpiresAt: null } }, at(1), true)).toEqual({ kind: 'maintain', register: true, refresh: false, sync: false });
     const live = { syncedUntil: at(0), webhookIds: [1], webhookExpiresAt: at(30 * 24 * 60) };
     expect(planJiraMaintenance({ ...base, jira: live }, at(5), true)).toEqual({ kind: 'idle' });
-    expect(planJiraMaintenance({ ...base, jira: live }, at(10), true)).toEqual({ kind: 'maintain', register: false, refresh: false, sync: true });
+    expect(planJiraMaintenance({ ...base, jira: live }, at(10), true)).toEqual({ kind: 'idle' });
+    expect(planJiraMaintenance({ ...base, jira: live }, at(30), true)).toEqual({ kind: 'maintain', register: false, refresh: false, sync: true });
+    // Webhook を使わないデプロイ・期限の切れた Webhook は 10 分おき
+    expect(planJiraMaintenance({ ...base, jira: live }, at(10), false)).toEqual({ kind: 'maintain', register: false, refresh: false, sync: true });
     expect(planJiraMaintenance({ ...base, jira: live }, at(24 * 24 * 60), true)).toMatchObject({ refresh: true });
     // Webhook を使わないデプロイは差分だけ
     expect(planJiraMaintenance({ ...base, jira: { ...live, webhookIds: [] } }, at(5), false)).toEqual({ kind: 'idle' });
     expect(planJiraMaintenance({ ...base, status: 'broken', lastRetryAt: at(0) }, at(30), true)).toEqual({ kind: 'idle' });
     expect(planJiraMaintenance({ ...base, status: 'broken', lastRetryAt: at(0) }, at(60), true)).toEqual({ kind: 'retry' });
     expect(planJiraMaintenance({ ...base, status: 'disconnected', jira: live }, at(1), true)).toEqual({ kind: 'cleanup' });
+  });
+
+  it('見回り: Webhook の登録を断られたら 6 時間は試し直さず、その間は 10 分おきの差分で取る', () => {
+    const base: SourceState = { kind: 'jira', dataSourceId: 'd', userId: 'u', gatewayCredentialId: 'g', status: 'ok', reason: null, folders: {}, connectedAt: at(0), lastSyncAt: at(0), lastRetryAt: null };
+    const rejected = { syncedUntil: at(0), webhookIds: [], webhookExpiresAt: null, webhookRejectedAt: at(0) };
+    expect(planJiraMaintenance({ ...base, jira: rejected }, at(5), true)).toEqual({ kind: 'idle' });
+    expect(planJiraMaintenance({ ...base, jira: rejected }, at(10), true)).toEqual({ kind: 'maintain', register: false, refresh: false, sync: true });
+    expect(planJiraMaintenance({ ...base, lastSyncAt: at(6 * 60), jira: rejected }, at(6 * 60), true)).toEqual({ kind: 'maintain', register: true, refresh: false, sync: false });
   });
 
   it('受け口の URL が変わったら（記録のない古いものも）登録し直す（0023 の段取り 4）', () => {
@@ -228,6 +239,24 @@ describe('H9 H5 Jira の同期（偽の Jira）', () => {
     now = at(48 * 24 * 60);
     await ctx.sync.handle({ kind: 'maintain' });
     expect(jira.webhooks.size).toBe(1);
+  });
+
+  it('Webhook の上限で断られたら、6 時間は登録を試さず差分で取り、登録できたら断られた記録を消す', async () => {
+    jira.webhookLimit = 0;
+    await ctx.sync.handle({ kind: 'setup', dataSourceId: ctx.ds.id });
+    expect(await state.source(ctx.ds.id)).toMatchObject({ status: 'ok', jira: { webhookIds: [], webhookRejectedAt: T0 } });
+    const registers = () => jira.calls.filter((c) => c === 'registerWebhooks').length;
+    const before = registers();
+    now = at(10);
+    await ctx.sync.handle({ kind: 'maintain' });
+    now = at(5 * 60);
+    await ctx.sync.handle({ kind: 'maintain' });
+    expect(registers()).toBe(before);
+    jira.webhookLimit = Infinity;
+    now = at(6 * 60);
+    await ctx.sync.handle({ kind: 'maintain' });
+    expect(jira.webhooks.size).toBe(1);
+    expect((await state.source(ctx.ds.id))!.jira!.webhookRejectedAt).toBeUndefined();
   });
 
   it('同意の問題なら broken にして止める。外したら Webhook を消す', async () => {
