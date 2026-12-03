@@ -250,7 +250,8 @@ export const ResolveSuggestionsBody = z.object({
     .array(z.object({ thread_id: z.string(), suggestion_id: z.string() }))
     .min(1)
     .max(100),
-  decision: z.enum(['accepted', 'declined']),
+  /** cancel: 承認してまだ実行していないエージェントの作業の承認を取り消す */
+  decision: z.enum(['accepted', 'declined', 'cancel']),
 });
 
 /** エージェントの作業を実行したら閉じる */

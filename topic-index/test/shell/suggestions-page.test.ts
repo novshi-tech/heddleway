@@ -97,9 +97,11 @@ describe('提案の画面（0056）', () => {
     expect(html).toContain(`href="https://claude.ai/new?q=${encodeURIComponent(RUN_ACCEPTED_PROMPT)}"`);
     expect(html).toContain('エージェントの作業: To Do を完了にする');
     // 実行を頼むボタンは決めていない提案より上に、まとめての操作は画面の下に留める（決めたあとボタンを探さなくていい）
-    expect(html.indexOf('エージェントで実行')).toBeLessThan(html.indexOf('<form method="post"'));
+    expect(html.indexOf('エージェントで実行')).toBeLessThan(html.indexOf('<li class="suggestion">'));
     expect(html).toContain('<div class="row-actions bulk-actions bulk-sticky">');
     expect(html).not.toContain('<textarea');
+    // 承認したエージェントの作業は、実行前なら取り消せる
+    expect(html).toContain('<button class="quiet" name="one" value="cancel|th_1|sug_3">承認を取り消す</button>');
     // 設定がなければボタンを出さない（承認した作業の一覧だけ）
     const plain = renderSuggestions({ base: '/f', open: [], accepted: [{ ...base, action: { kind: 'agent_task', summary: 'x' }, status: 'accepted' }], listNames: {}, now: NOW }).body;
     expect(plain).not.toContain('エージェントで実行');
@@ -151,6 +153,10 @@ describe('画面のフォーム（userAction。0056）', () => {
       location: `${base}/suggestions`,
     });
     expect((await api('GET', '/suggestions?status=accepted')).length).toBe(1);
+    // 承認を取り消す（実行前のエージェントの作業だけ）
+    expect(await handlers.userAction('u_alice', { path: 'suggestions', base, form: form([['one', `cancel|${threadId}|${sid}`]]) }, ctx)).toEqual({ location: `${base}/suggestions` });
+    expect((await api('GET', '/suggestions?status=accepted')).length).toBe(0);
+    expect((await api('GET', '/suggestions?status=declined')).map((s: { suggestionId: string }) => s.suggestionId)).toEqual([sid]);
     // 1 タップの操作（タスクは写しがないので片付けられる）
     expect(await handlers.userAction('u_alice', { path: `threads/${threadId}`, base, form: form([['op', 'dismiss']]) }, ctx)).toEqual({ location: `${base}/threads/${threadId}` });
     expect((await api('GET', `/threads/${threadId}`)).thread.dismissed).toBe(true);
@@ -173,6 +179,7 @@ describe('会話の中の提案の画面（MCP Apps。0056）', () => {
     // 決めた行はその場に残して畳み、結果と実行を頼むボタンはまとめての操作のそばに出す（一覧が縮んでボタンを見失わない）
     expect(scripts[0]).toContain("status: 'gone'");
     expect(scripts[0]).toContain("'この会話で実行を頼む ('");
+    expect(scripts[0]).toContain("resolve([s], 'cancel')");
     for (const s of ["'/suggestions'", "'/suggestions/resolve'", "'api_get'", "'api_request'", "'ui/initialize'", "'ui/message'", JSON.stringify(RUN_ACCEPTED_PROMPT)]) expect(scripts[0]).toContain(s);
   });
 });

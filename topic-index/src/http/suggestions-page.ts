@@ -68,9 +68,14 @@ export function renderSuggestions(input: SuggestionsPageInput): { title: string;
     const launch = input.agentLaunchUrl ? input.agentLaunchUrl.replace('{prompt}', encodeURIComponent(RUN_ACCEPTED_PROMPT)) : null;
     parts.push(
       `<h2>承認したエージェントの作業 <span class="count">${input.accepted.length}</span></h2>`,
-      `<ul class="list">${input.accepted
-        .map((s) => `<li><div class="row-main"><p class="row-title">${esc(actionLabel(s, titleOf))}</p><p class="row-sub">${topic(s)}</p></div></li>`)
-        .join('\n')}</ul>`,
+      // 間違えて承認したものは、実行前なら取り消せる
+      `<form method="post" action="${esc(`${input.base}/suggestions`)}"><ul class="list">${input.accepted
+        .map(
+          (s) =>
+            `<li><div class="row-main"><p class="row-title">${esc(actionLabel(s, titleOf))}</p><p class="row-sub">${topic(s)}</p></div>` +
+            `<div class="row-actions"><button class="quiet" name="one" value="${esc(`cancel|${itemValue(s)}`)}">承認を取り消す</button></div></li>`,
+        )
+        .join('\n')}</ul></form>`,
       launch ? `<p><a class="button" href="${esc(launch)}" rel="noopener noreferrer" target="_blank">エージェントで実行</a></p>` : '',
       input.open.length > 0 ? `<h2>決めていない提案 <span class="count">${input.open.length}</span></h2>` : '',
     );
