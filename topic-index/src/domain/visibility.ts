@@ -268,6 +268,9 @@ export function groupSameTopics(viewer: Viewer, p: Projections, items: ThreadIte
       ...rep,
       myTurn: (['assignee', 'named', 'list'] as const).filter((x) => reasons.has(x)),
       awaiting: members.some((m) => m.awaiting),
+      triage: members.some((m) => m.triage),
+      overdue: members.some((m) => m.overdue),
+      replyExpectedBy: members.reduce<string | null>((by, m) => (m.replyExpectedBy !== null && (by === null || m.replyExpectedBy < by) ? m.replyExpectedBy : by), null),
       lastActivityAt: members.reduce((at, m) => (m.lastActivityAt > at ? m.lastActivityAt : at), rep.lastActivityAt),
       same: [...same.values()].sort((a, b) => (a.threadId < b.threadId ? -1 : 1)),
     });

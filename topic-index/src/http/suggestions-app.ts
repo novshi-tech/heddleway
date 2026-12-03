@@ -82,7 +82,12 @@ const SCRIPT = String.raw`
     if (body === null || body === undefined) throw new Error(errorOf(result));
     return body;
   }
-  const get = (status) => call('api_get', { credential_id: CREDENTIAL, path: '/suggestions', query: { status } });
+  // 作業の中身（detail）が長いと既定の上限で切られるので、上限いっぱいで読む
+  const get = async (status) => {
+    const body = await call('api_get', { credential_id: CREDENTIAL, path: '/suggestions', query: { status }, max_chars: 100000 });
+    if (!Array.isArray(body)) throw new Error('一覧が大きすぎて読めませんでした。ブラウザの提案の画面で決めてください');
+    return body;
+  };
 
   async function refresh() {
     try {
@@ -124,7 +129,9 @@ const SCRIPT = String.raw`
 
   async function askToRun() {
     try {
-      await request('ui/message', { role: 'user', content: { type: 'text', text: RUN_PROMPT } });
+      // 仕様の版で content の形（配列か 1 つか）が揺れているので、配列から試す
+      const text = { type: 'text', text: RUN_PROMPT };
+      await request('ui/message', { role: 'user', content: [text] }).catch(() => request('ui/message', { role: 'user', content: text }));
       state.notice = 'エージェントに実行を頼みました';
     } catch {
       state.notice = 'この画面からは頼めませんでした。「' + RUN_PROMPT + '」と送ってください';
@@ -202,7 +209,7 @@ const SCRIPT = String.raw`
 
   new ResizeObserver(() => notify('ui/notifications/size-changed', { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight })).observe(document.documentElement);
 
-  request('ui/initialize', { protocolVersion: '2026-01-26', appCapabilities: {}, clientInfo: { name: 'heddleway-topic-index-suggestions', version: '1.0.0' } })
+  request('ui/initialize', { protocolVersion: '2026-01-26', appCapabilities: {}, appInfo: { name: 'heddleway-topic-index-suggestions', version: '1.0.0' }, clientInfo: { name: 'heddleway-topic-index-suggestions', version: '1.0.0' } })
     .then((r) => { theme(r && r.hostContext); })
     .catch(() => {})
     .then(() => { notify('ui/notifications/initialized'); render(); return refresh(); });

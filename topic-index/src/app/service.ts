@@ -594,7 +594,8 @@ export class TopicIndexService {
     const { viewer } = await this.viewer(userId);
     if (viewer.dataSourceIds.length === 0) return [];
     const store = this.deps.repo.projections;
-    const req = { dataSourceIds: viewer.dataSourceIds, openOnly: true, candidates: false };
+    // 承認済みの作業は、トピックが閉じた（片付けた・ソースで完了した）後でも実行するので、閉じたものも読む
+    const req = { dataSourceIds: viewer.dataSourceIds, openOnly: status === 'open', candidates: false };
     const { p } = await this.scoped(store.listScope ? () => store.listScope!(req) : null);
     return listSuggestions(viewer, p, status);
   }
@@ -816,7 +817,8 @@ export class TopicIndexService {
     const { viewer, dir } = await this.viewer(userId);
     if (viewer.dataSourceIds.length === 0) return { open: [], accepted: [], listNames: {} };
     const store = this.deps.repo.projections;
-    const req = { dataSourceIds: viewer.dataSourceIds, openOnly: true, candidates: false };
+    // 承認済みの作業は閉じたトピックのものも出す（listSuggestions と同じ）
+    const req = { dataSourceIds: viewer.dataSourceIds, openOnly: false, candidates: false };
     const { p } = await this.scoped(store.listScope ? () => store.listScope!(req) : null);
     const open = listSuggestions(viewer, p, 'open');
     const accepted = listSuggestions(viewer, p, 'accepted').filter((s) => s.action.kind === 'agent_task');

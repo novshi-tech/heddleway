@@ -80,9 +80,9 @@ describe('提案を決める（SuggestionResolved）', () => {
     expect(listSuggestions(alice, p)).toEqual([]);
     expect(listSuggestions(alice, p, 'accepted').map((s) => s.suggestionId).sort()).toEqual([claim.suggestionId, same.suggestionId].sort());
     expect(listSuggestions(alice, p, 'declined').map((s) => s.suggestionId)).toEqual([drop.suggestionId]);
-    // もう決めたものは skipped、ほかの人は決められない
+    // もう決めたものは skipped、ほかの人は決められない（その行だけ failed）
     expect(resolveSuggestions(p, alice, dir, { items: [{ threadId: other, suggestionId: drop.suggestionId! }], decision: 'accepted' }).outcomes[0]!.status).toBe('skipped');
-    expect(() => resolveSuggestions(p, bob, dir, { items: [{ threadId: other, suggestionId: drop.suggestionId! }], decision: 'accepted' })).toThrow(/not found/);
+    expect(resolveSuggestions(p, bob, dir, { items: [{ threadId: other, suggestionId: drop.suggestionId! }], decision: 'accepted' })).toMatchObject({ events: [], outcomes: [{ status: 'failed', error: expect.stringMatching(/not found/) }] });
     // イベントから作り直しても同じ（H1）
     expect(fold(log.events).threads[shared]!.suggestions).toEqual(p.threads[shared]!.suggestions);
   });
@@ -111,6 +111,49 @@ describe('提案を決める（SuggestionResolved）', () => {
     const f = resolveSuggestions(log.state(), alice, dir, { items: [{ threadId: n, suggestionId: 'sug_x' }], decision: 'accepted' });
     expect(f.outcomes).toMatchObject([{ status: 'failed', error: expect.stringMatching(/at the source/) }]);
     expect(f.events).toEqual([]);
+  });
+
+  it('H4 ほかの人が後から担当した話題の「担当する」は、承認しても取り上げず failed。知らない行があってもほかは決まる', () => {
+    const { log, ctx, shared, other } = world();
+    const c = suggest(log.state(), alice, dir, ctx, { threadId: shared, action: { kind: 'claim' }, reason: '担当がいない' });
+    log.push(c.events, T1);
+    const d = suggest(log.state(), alice, dir, ctx, { threadId: other, action: { kind: 'dismiss' }, reason: '広告' });
+    log.push(d.events, T1);
+    log.push([draft('ThreadClaimed', { threadId: shared, userId: 'u_bob', actorUserId: 'u_bob' })], T2);
+    const r = resolveSuggestions(log.state(), alice, dir, {
+      items: [
+        { threadId: shared, suggestionId: c.suggestionId! },
+        { threadId: 'th_nope', suggestionId: 'sug_nope' },
+        { threadId: other, suggestionId: d.suggestionId! },
+      ],
+      decision: 'accepted',
+    });
+    expect(r.outcomes.map((o) => o.status)).toEqual(['failed', 'failed', 'accepted']);
+    expect(r.outcomes[0]!.error).toMatch(/another member/);
+    expect(r.events.map((e) => e.type)).toEqual(['ThreadDismissed', 'SuggestionResolved']);
+  });
+
+  it('H4 承認済みのエージェントの作業は、トピックを片付けた後も残る。決めていない提案は閉じたトピックのものを出さない。中身の違う作業は別の提案', () => {
+    const { log, ctx, shared } = world();
+    const task1 = suggest(log.state(), alice, dir, ctx, { threadId: shared, action: { kind: 'agent_task', summary: '返信する', detail: '本文 A' }, reason: '返事' });
+    log.push(task1.events, T1);
+    const task2 = suggest(log.state(), alice, dir, ctx, { threadId: shared, action: { kind: 'agent_task', summary: '返信する', detail: '本文 B' }, reason: '返事' });
+    expect(task2.suggestionId).not.toBe(task1.suggestionId);
+    log.push(task2.events, T1);
+    const drop = suggest(log.state(), alice, dir, ctx, { threadId: shared, action: { kind: 'dismiss' }, reason: '済み' });
+    log.push(drop.events, T1);
+    const ok = resolveSuggestions(log.state(), alice, dir, {
+      items: [
+        { threadId: shared, suggestionId: task1.suggestionId! },
+        { threadId: shared, suggestionId: drop.suggestionId! },
+      ],
+      decision: 'accepted',
+    });
+    log.push(ok.events, T2);
+    const p = log.state();
+    expect(p.threads[shared]!.dismissed).toBe(true);
+    expect(listSuggestions(alice, p, 'accepted').map((s) => s.suggestionId)).toContain(task1.suggestionId);
+    expect(listSuggestions(alice, p, 'open')).toEqual([]);
   });
 
   it('H4 承認したエージェントの作業は、本体は何もしない。実行したエージェントが done で閉じる（承認前は閉じられない）', () => {

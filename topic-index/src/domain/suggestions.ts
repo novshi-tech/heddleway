@@ -5,6 +5,7 @@ import { draft, type Author, type DraftEvent, type SuggestedAction } from './eve
 import { acknowledgeAttention, claimThread, dismissThread, linkThreads, visibleThreadOrThrow } from './commands';
 import type { Projections, Suggestion, Thread } from './projections';
 import { canReadDataSource, type Viewer } from './viewer';
+import { isOpenThread } from './scope';
 
 // エージェントの提案と、本人の承認（0056 の決定 2）。
 // 提案は承認する本人にだけ見える下書き。承認は本人の操作の入口にすぎず、索引の操作の提案は承認と同じ書き込みでその操作が入る。
@@ -22,6 +23,8 @@ function operationEvents(p: Projections, viewer: Viewer, dir: Directory, t: Thre
     case 'dismiss':
       return dismissThread(p, viewer, dir, { threadId: t.id, reason });
     case 'claim':
+      // ほかの人が担当になっていたら、承認で黙って取り上げない（担当を替えるなら本人が詳細で操作する）
+      if (t.ownerUserId && t.ownerUserId !== viewer.userId) throw new DomainError('invalid', `thread ${t.id} is already claimed by another member`);
       return claimThread(p, viewer, dir, { threadId: t.id, userId: viewer.userId, reason });
     case 'acknowledge':
       return acknowledgeAttention(p, viewer, dir, { threadId: t.id, reason });
@@ -35,7 +38,7 @@ function operationEvents(p: Projections, viewer: Viewer, dir: Directory, t: Thre
 function sameAction(a: SuggestedAction, b: SuggestedAction): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'link_same' && b.kind === 'link_same') return a.otherThreadId === b.otherThreadId;
-  if (a.kind === 'agent_task' && b.kind === 'agent_task') return a.summary === b.summary;
+  if (a.kind === 'agent_task' && b.kind === 'agent_task') return a.summary === b.summary && (a.detail ?? '') === (b.detail ?? '');
   return true;
 }
 
@@ -102,10 +105,13 @@ export function resolveSuggestions(
   // 同じ書き込みの中で前の承認が投影に効いていないので、同じ操作を 2 回入れないよう、入れた操作を覚える
   const done = new Set<string>();
   for (const item of input.items) {
+    // 見えない・知らないものはその行だけ failed にして、ほかの決定は止めない
     const t = p.threads[item.threadId];
-    if (!t || !canReadDataSource(viewer, t.dataSourceId)) throw new DomainError('not_found', `thread ${item.threadId} not found`);
-    const s = t.suggestions?.find((x) => x.suggestionId === item.suggestionId && x.forUserId === viewer.userId);
-    if (!s) throw new DomainError('not_found', `suggestion ${item.suggestionId} not found`);
+    const s = t && canReadDataSource(viewer, t.dataSourceId) ? t.suggestions?.find((x) => x.suggestionId === item.suggestionId && x.forUserId === viewer.userId) : undefined;
+    if (!t || !s) {
+      outcomes.push({ ...item, status: 'failed', error: `suggestion ${item.suggestionId} not found` });
+      continue;
+    }
     if (s.status !== 'open') {
       outcomes.push({ ...item, status: 'skipped' });
       continue;
@@ -157,12 +163,14 @@ export interface SuggestionItem extends Suggestion {
 
 /**
  * 本人宛ての提案。status で絞る（open: 決めていないもの、accepted: 承認済みで、エージェントの作業ならまだ実行していないもの）。
- * 見えないリストのトピックの提案は出さない。新しい順
+ * 見えないリストのトピックの提案は出さない。open は開いているトピックのものだけ。新しい順
  */
 export function listSuggestions(viewer: Viewer, p: Projections, status: Suggestion['status'] = 'open'): SuggestionItem[] {
   const out: SuggestionItem[] = [];
   for (const t of Object.values(p.threads)) {
     if (!t.suggestions || !canReadDataSource(viewer, t.dataSourceId)) continue;
+    // 決めていない提案は開いているトピックのものだけ（閉じたトピックへの提案はもう決める意味がない）。承認済みの作業は閉じても残す
+    if (status === 'open' && !isOpenThread(t)) continue;
     for (const s of t.suggestions) {
       if (s.forUserId !== viewer.userId || s.status !== status) continue;
       out.push({ ...s, threadId: t.id, threadTitle: t.title, dataSourceId: t.dataSourceId });

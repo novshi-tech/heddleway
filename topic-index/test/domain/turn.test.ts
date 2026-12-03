@@ -228,7 +228,7 @@ describe('リンクの可視性（0033）', () => {
 });
 
 describe('同じ話題を 1 行にまとめる（0056）', () => {
-  it('H3 同じ話題のリンクでつながった行を 1 行にまとめる。代表は写しのあるもの、名指しの理由・最後の動きは合わせる。両端を読めない人にはまとめない', () => {
+  it('H3 同じ話題のリンクでつながった行を 1 行にまとめる。代表は写しのあるもの、名指しの理由・最後の動き・割当待ち・期限は合わせる。両端を読めない人にはまとめない', () => {
     const { log, ctx, shared, addressed, line: lineThread } = world();
     // Bob は support@ と LINE の両方の読者、Alice は support@ だけ
     log.push(linkThreads(log.state(), bob, { threadId: shared, otherThreadId: lineThread, kind: 'same' }), '2026-10-16T10:01:00.000Z');
@@ -258,6 +258,11 @@ describe('同じ話題を 1 行にまとめる（0056）', () => {
     const rep = rows.find((r) => r.same.some((s) => s.threadId === shared))!;
     expect(rep.id).toBe(n);
     expect(rows.filter((r) => r.id === shared || r.id === n)).toHaveLength(1);
+    // 割当待ち・期限超過・返事の期限は、代表だけでなくまとめた全部から（割当待ちの support@ を落とさない）
+    const flatAlice = listThreads(dir, alice, p);
+    expect(flatAlice.find((r) => r.id === shared)!.triage).toBe(true);
+    expect(flatAlice.find((r) => r.id === n)!.triage).toBe(false);
+    expect(rep.triage).toBe(true);
   });
 });
 

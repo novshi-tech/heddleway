@@ -38,7 +38,7 @@ export const ClaimBody = z
 
 export const LinkBody = z.object({
   thread_id: z.string(),
-  /** same: 同じ話題（一覧で 1 行にまとめる。0056）。省略すれば関連。結んであるものを別の種類で送ると種類が変わる */
+  /** same: 同じ話題（一覧で 1 行にまとめる。0056）。省略すれば、結んであればその種類のまま、なければ関連。結んであるものを別の種類で送ると種類が変わる */
   kind: z.enum(['related', 'same']).optional(),
   reason: z.string().optional(),
 });

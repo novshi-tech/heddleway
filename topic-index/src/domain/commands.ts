@@ -250,8 +250,9 @@ export function linkThreads(
   const a = visibleThreadOrThrow(p, viewer, input.threadId);
   const b = visibleThreadOrThrow(p, viewer, input.otherThreadId);
   if (a.id === b.id) throw new DomainError('invalid', 'cannot link a thread to itself');
-  const kind = input.kind ?? 'related';
   const existing = a.links.find((l) => l.threadId === b.id);
+  // 種類を省いたら、結んであればその種類のまま（同じ話題を関連に戻さない）、なければ関連
+  const kind = input.kind ?? existing?.kind ?? 'related';
   // 同じ種類で結んであれば何もしない。種類だけ違えば、経路はそのままで張り直す（0056）
   if (existing && (existing.kind ?? 'related') === kind) return [];
   const route = existing?.route ?? (linkCandidates(viewer, p, a).some((c) => c.threadId === b.id) ? 'anchor' : 'manual');
