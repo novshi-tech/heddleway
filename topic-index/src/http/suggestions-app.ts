@@ -15,7 +15,9 @@ const SCRIPT = String.raw`
   const app = document.getElementById('app');
   let nextId = 1;
   const pending = new Map();
-  let state = { open: null, accepted: [], notice: null, busy: false };
+  // rows: 画面に出す行。決めた行もその場に残す（消すと一覧が縮み、モバイルで押す位置のボタンが見えなくなる）。
+  // 行の status は open / accepted / declined / skipped / failed / gone（ほかで決まった）
+  let state = { rows: null, accepted: [], notice: null, busy: false };
   // 決めて一覧から消えたトピックの件名も、同じ話題の相手の名前に使う
   const titles = new Map();
 
@@ -43,7 +45,7 @@ const SCRIPT = String.raw`
     }
     if (msg.method === 'ui/notifications/tool-result') {
       const list = bodyOf(msg.params);
-      if (Array.isArray(list) && state.open === null) { state.open = list; render(); }
+      if (Array.isArray(list) && state.rows === null) { merge(list); render(); }
     } else if (msg.method === 'ui/notifications/host-context-changed') {
       theme(msg.params);
     } else if (msg.id !== undefined && msg.method === 'ui/resource-teardown') {
@@ -89,14 +91,26 @@ const SCRIPT = String.raw`
     return body;
   };
 
+  // 読み直した決めていない提案を、今の行に合わせる。行の順番は変えず、新しい提案は後ろに足す
+  function merge(open) {
+    const byId = new Map(open.map((s) => [s.suggestionId, s]));
+    const rows = (state.rows || []).map((r) => {
+      const fresh = byId.get(r.s.suggestionId);
+      if (fresh) { byId.delete(r.s.suggestionId); return { s: fresh, status: 'open' }; }
+      return r.status === 'open' ? { s: r.s, status: 'gone' } : r;
+    });
+    for (const s of byId.values()) rows.push({ s, status: 'open' });
+    state.rows = rows;
+  }
+
   async function refresh() {
     try {
       const [open, accepted] = await Promise.all([get('open'), get('accepted')]);
-      state.open = open;
+      merge(open);
       state.accepted = accepted.filter((s) => s.action && s.action.kind === 'agent_task');
     } catch (err) {
       state.notice = '読み込めませんでした: ' + err.message;
-      if (state.open === null) state.open = [];
+      if (state.rows === null) state.rows = [];
     }
     render();
   }
@@ -110,6 +124,8 @@ const SCRIPT = String.raw`
         json: { items: items.map((s) => ({ thread_id: s.threadId, suggestion_id: s.suggestionId })), decision },
       });
       const outcomes = (r && r.outcomes) || [];
+      const statusOf = new Map(outcomes.map((o) => [o.suggestionId, o.status]));
+      for (const row of state.rows || []) if (statusOf.has(row.s.suggestionId)) row.status = statusOf.get(row.s.suggestionId);
       const n = (k) => outcomes.filter((o) => o.status === k).length;
       const failed = outcomes.filter((o) => o.status === 'failed');
       const parts = [];
@@ -163,20 +179,38 @@ const SCRIPT = String.raw`
   }
   const who = (s) => (s.author && s.author.kind === 'agent' ? s.author.name + '(エージェント)' : '本人');
 
+  const DECIDED = { accepted: '承認済み', declined: '却下済み', skipped: 'もう決まっていました', failed: '今はできません', gone: 'ほかで決まりました' };
+
+  function runButton() {
+    return el('button', { text: 'この会話で実行を頼む (' + state.accepted.length + ')', onclick: askToRun });
+  }
+
   function render() {
     app.replaceChildren();
-    const open = state.open;
-    if (open === null) { app.append(el('p', { class: 'hint', text: '読み込み中…' })); return; }
-    for (const s of [...open, ...state.accepted]) titles.set(s.threadId, s.threadTitle);
+    const rows = state.rows;
+    if (rows === null) { app.append(el('p', { class: 'hint', text: '読み込み中…' })); return; }
+    for (const r of rows) titles.set(r.s.threadId, r.s.threadTitle);
+    for (const s of state.accepted) titles.set(s.threadId, s.threadTitle);
+    const open = rows.filter((r) => r.status === 'open');
     app.append(el('h1', {}, [document.createTextNode('エージェントからの提案 '), el('span', { class: 'count', text: String(open.length) })]));
-    if (state.notice) app.append(el('p', { class: 'notice', role: 'status', text: state.notice }));
-    if (open.length === 0) {
+    if (rows.length === 0) {
       app.append(el('p', { class: 'hint', text: '決めていない提案はありません。' }));
     } else {
       app.append(el('p', { class: 'hint', text: '承認すると、あなたの操作として索引に入ります。エージェントの作業は、承認したあとエージェントが実行します。' }));
       const checks = [];
       const ul = el('ul', { class: 'list' });
-      for (const s of open) {
+      for (const r of rows) {
+        const s = r.s;
+        if (r.status !== 'open') {
+          // 決めた行は同じ高さのまま薄くして残す（一覧の長さを変えない）。ボタンの場所に結果を出す
+          ul.append(el('li', { class: 'decided' }, [
+            el('p', { class: 'title' }, [el('span', { text: label(s, titles) })]),
+            el('p', { class: 'sub', text: s.threadTitle }),
+            el('p', { class: 'sub', text: s.reason + ' · ' + who(s) }),
+            el('div', { class: 'actions' }, [el('span', { class: 'badge', text: DECIDED[r.status] || r.status })]),
+          ]));
+          continue;
+        }
         const box = el('input', { type: 'checkbox', disabled: state.busy });
         checks.push([box, s]);
         const detail = s.action && s.action.kind === 'agent_task' && s.action.detail
@@ -193,17 +227,27 @@ const SCRIPT = String.raw`
         ]));
       }
       app.append(ul);
+      // 結果と実行を頼むボタンは、まとめての操作のすぐそば（押した指の位置）に出す
       const chosen = () => checks.filter(([b]) => b.checked).map(([, s]) => s);
-      app.append(el('div', { class: 'actions bulk' }, [
-        el('button', { disabled: state.busy, text: 'すべて選ぶ', class: 'quiet', onclick: () => checks.forEach(([b]) => { b.checked = true; }) }),
-        el('button', { disabled: state.busy, text: '選んだものを承認', onclick: () => resolve(chosen(), 'accepted') }),
-        el('button', { class: 'quiet', disabled: state.busy, text: '選んだものを却下', onclick: () => resolve(chosen(), 'declined') }),
-      ]));
+      const bulk = el('div', { class: 'bulk' });
+      if (state.notice) bulk.append(el('p', { class: 'notice', role: 'status', text: state.notice }));
+      const buttons = [];
+      if (open.length > 0) {
+        buttons.push(
+          el('button', { disabled: state.busy, text: 'すべて選ぶ', class: 'quiet', onclick: () => checks.forEach(([b]) => { b.checked = true; }) }),
+          el('button', { disabled: state.busy, text: '選んだものを承認', onclick: () => resolve(chosen(), 'accepted') }),
+          el('button', { class: 'quiet', disabled: state.busy, text: '選んだものを却下', onclick: () => resolve(chosen(), 'declined') }),
+        );
+      }
+      if (state.accepted.length > 0) buttons.push(runButton());
+      bulk.append(el('div', { class: 'actions' }, buttons));
+      app.append(bulk);
     }
+    if (rows.length === 0 && state.notice) app.append(el('p', { class: 'notice', role: 'status', text: state.notice }));
     if (state.accepted.length > 0) {
       app.append(el('h2', {}, [document.createTextNode('承認したエージェントの作業 '), el('span', { class: 'count', text: String(state.accepted.length) })]));
       app.append(el('ul', { class: 'list' }, state.accepted.map((s) => el('li', {}, [el('p', { class: 'title', text: label(s, titles) }), el('p', { class: 'sub', text: s.threadTitle })]))));
-      app.append(el('div', { class: 'actions' }, [el('button', { text: 'この会話で実行を頼む', onclick: askToRun })]));
+      if (rows.length === 0) app.append(el('div', { class: 'actions' }, [runButton()]));
     }
   }
 
@@ -232,6 +276,8 @@ h1 { font-size: 17px; margin: 0 0 8px; } h2 { font-size: 15px; margin: 16px 0 8p
 .title input { margin-top: 4px; width: 18px; height: 18px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .bulk { border-top: 1px solid var(--line); padding-top: 10px; }
+.decided { opacity: .6; }
+.badge { display: inline-flex; align-items: center; min-height: 40px; font-size: 13px; padding: 0 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--sub); }
 button { font: inherit; padding: 8px 14px; min-height: 40px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg); cursor: pointer; }
 button.quiet { background: transparent; color: var(--fg); border-color: var(--line); }
 button:disabled { opacity: .5; cursor: default; }
