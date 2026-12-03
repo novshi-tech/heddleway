@@ -89,7 +89,7 @@ describe('提案の画面（0056）', () => {
       now: NOW,
     }).body;
     expect(html).toContain('<form method="post" action="/f/suggestions">');
-    expect(html).toContain('<input type="checkbox" name="item" value="th_1|sug_1">');
+    expect(html).toContain('<label class="row-title check-title"><input type="checkbox" name="item" value="th_1|sug_1">');
     expect(html).toContain('<button name="one" value="accepted|th_1|sug_1">承認</button>');
     expect(html).toContain('<button name="decision" value="accepted">選んだものを承認</button>');
     expect(html).toContain('雨漏り&lt;b&gt;');
