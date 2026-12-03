@@ -143,12 +143,24 @@ describe('状態の写し（planMirror）', () => {
     if (plan.kind !== 'mirrored') throw new Error('unreachable');
     log.push(plan.events, '2026-10-16T09:00:00.000Z');
     const input = { threadId: plan.threadId, reason: 'リストを消した' };
-    expect(() => dismissThread(log.state(), alice, dir, input)).toThrow(/complete or reopen it at the source/);
+    expect(() => dismissThread(log.state(), alice, dir, input)).toThrow(/complete it at the source/);
     const events = dismissThread(log.state(), alice, dir, input, false);
     expect(events.map((e) => e.type)).toEqual(['ThreadDismissed']);
     log.push(events, '2026-10-16T10:00:00.000Z');
     expect(() => reopenThread(log.state(), alice, dir, { threadId: plan.threadId })).toThrow(/at the source/);
     expect(reopenThread(log.state(), alice, dir, { threadId: plan.threadId }, false).map((e) => e.type)).toEqual(['ThreadReopened']);
+  });
+  it('H9 Jira の課題も片付けはソースの完了で付ける（0057）。リストを外したら片付けられ、前に片付けたものは再開できる', () => {
+    const log = new EventLog();
+    const plan = planMirror(log.state(), ctxAt(), mirror('UBS-7', { title: '課題', holders: ['jira:alice'], closed: false }, 'r1'));
+    if (plan.kind !== 'mirrored') throw new Error('unreachable');
+    log.push(plan.events, '2026-10-16T09:00:00.000Z');
+    const id = plan.threadId;
+    expect(() => dismissThread(log.state(), alice, dir, { threadId: id, reason: '終わった' })).toThrow(/complete it at the source/);
+    const events = dismissThread(log.state(), alice, dir, { threadId: id, reason: 'リストを外した' }, false);
+    expect(events.map((e) => e.type)).toEqual(['ThreadDismissed']);
+    log.push(events, '2026-10-16T10:00:00.000Z');
+    expect(reopenThread(log.state(), alice, dir, { threadId: id }).map((e) => e.type)).toEqual(['ThreadReopened']);
   });
 });
 

@@ -1,12 +1,6 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import {
-  ErrorCode,
-  ListResourcesRequestSchema,
-  ListResourceTemplatesRequestSchema,
-  McpError,
-  ReadResourceRequestSchema,
-} from "@modelcontextprotocol/sdk/types.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { appServices, getApp, type AppDefinition } from "./apps";
 import { organizationName, publicUrl } from "./config";
@@ -34,6 +28,10 @@ function error(message: string) {
   return { content: [{ type: "text" as const, text: message }], isError: true };
 }
 
+// MCP Apps (SEP-1865): the media type of a view resource.
+const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
+const MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
+
 const IDP_NAMES: Record<string, string> = { entra: "Microsoft Entra ID", google: "Google Workspace" };
 
 // One deployment serves one organization, and gateways of several organizations may be
@@ -54,13 +52,19 @@ export function buildServer(env: Env, props: McpProps, ctx: ExecutionContext): M
   const organization = organizationName(env);
   const idp = IDP_NAMES[env.IDP_TYPE as string] ?? (env.IDP_TYPE as string);
   const gateway = { organization, idp, url: base };
-  // Skills over MCP (src/skills.ts, docs/adr/0012). Not for apps: they reach only their services.
+  // Skills over MCP (src/skills.ts, docs/adr/0013). Not for apps: they reach only their services.
   const servesSkills = skillsMode(env) !== "off" && !props.app;
+  // MCP Apps (docs/adr/0012): an extension is in use only when both sides declare it, so the server
+  // declares the UI extension when a feature has a view. Skills over MCP (docs/adr/0013) likewise.
+  const extensions = {
+    ...(features(env).some((f) => f.mcpView) ? { [MCP_APP_EXTENSION]: { mimeTypes: [MCP_APP_MIME_TYPE] } } : {}),
+    ...(servesSkills ? { [SKILLS_EXTENSION]: {} } : {}),
+  };
   const server = new McpServer(
     { name: "heddleway", title: `Heddleway (${organization})`, version: "0.0.0" },
     {
       instructions: instructions(organization, idp, base),
-      ...(servesSkills ? { capabilities: { resources: {}, extensions: { [SKILLS_EXTENSION]: {} } } } : {}),
+      ...(Object.keys(extensions).length > 0 ? { capabilities: { ...(servesSkills ? { resources: {} } : {}), extensions } } : {}),
     },
   );
   const vault = vaultFor(env, props.userId);
@@ -283,9 +287,65 @@ export function buildServer(env: Env, props: McpProps, ctx: ExecutionContext): M
     async ({ method, ...args }) => runCall(method, args),
   );
 
+  // Views of features for MCP Apps hosts (docs/adr/0012). The tool reads like api_get; the view calls
+  // api_get / api_request itself, so it has no route of its own into the feature.
+  for (const f of features(env)) {
+    const view = f.mcpView;
+    if (!view) continue;
+    const resourceUri = `ui://heddleway/${f.name}/${view.tool}.html`;
+    server.registerResource(
+      `${f.name}-${view.tool}`,
+      resourceUri,
+      { title: view.title, mimeType: MCP_APP_MIME_TYPE, _meta: { ui: { prefersBorder: true } } },
+      async () => ({ contents: [{ uri: resourceUri, mimeType: MCP_APP_MIME_TYPE, text: view.html, _meta: { ui: { prefersBorder: true } } }] }),
+    );
+    server.registerTool(
+      view.tool,
+      {
+        title: view.title,
+        description:
+          `${view.description} Reads ${f.displayName} of the API gateway of "${organization}" for the signed-in user. ` +
+          "Hosts that support MCP Apps show it as a view where the user decides; elsewhere the JSON comes back as text.",
+        inputSchema: {},
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        // The nested key is the current form; hosts such as Claude still read the flat legacy key, so both are
+        // sent, as the MCP Apps SDK's registerAppTool does.
+        _meta: { ui: { resourceUri }, "ui/resourceUri": resourceUri },
+      },
+      async () => runCall("GET", { credential_id: identityCredentialId(f.name), path: view.path }),
+    );
+  }
+
   if (servesSkills) serveSkills(server, env, props.userId);
 
   return server;
+}
+
+// One line per JSON-RPC message (method, tool or resource, client), to see what a host asks for, for example
+// whether it reads a view's ui:// resource (docs/adr/0012). Never the arguments.
+async function logCall(request: Request, props: McpProps): Promise<void> {
+  if (request.method !== "POST") return;
+  let body: unknown;
+  try {
+    body = await request.clone().json();
+  } catch {
+    return;
+  }
+  for (const m of Array.isArray(body) ? body : [body]) {
+    if (!m || typeof m !== "object" || typeof (m as { method?: unknown }).method !== "string") continue;
+    const { method, params } = m as { method: string; params?: { name?: unknown; uri?: unknown; clientInfo?: { name?: unknown }; capabilities?: { extensions?: object } } };
+    console.log(
+      JSON.stringify({
+        type: "mcp_call",
+        method,
+        ...(typeof params?.name === "string" ? { name: params.name } : {}),
+        ...(typeof params?.uri === "string" ? { uri: params.uri } : {}),
+        ...(method === "initialize" ? { client: params?.clientInfo?.name, extensions: Object.keys(params?.capabilities?.extensions ?? {}) } : {}),
+        user: props.userId,
+        ...(props.app ? { app: props.app } : {}),
+      }),
+    );
+  }
 }
 
 const SkillsListRequestSchema = z.object({
@@ -316,36 +376,42 @@ function serveSkills(server: McpServer, env: Env, userId: string): void {
     if (!found || found.file.path !== "SKILL.md") throw new McpError(ErrorCode.InvalidParams, `not a skill of this server: ${params.uri}`);
     return { skill: skillEntry(found.skill) };
   });
-  // Only each skill's SKILL.md is listed; its other files are read by URI.
-  low.setRequestHandler(ListResourcesRequestSchema, async () => ({
-    resources: (await skills()).map((s) => ({
-      uri: skillUri(s),
-      name: s.name,
-      description: s.frontmatter.description as string,
-      mimeType: "text/markdown",
-      size: s.files.find((f) => f.path === "SKILL.md")!.bytes.length,
-    })),
-  }));
-  low.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({ resourceTemplates: [] }));
-  low.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
-    const found = await find(params.uri);
-    if (!found) throw new McpError(ErrorCode.InvalidParams, `unknown resource: ${params.uri}`);
-    const { file } = found;
-    const mimeType = mimeTypeOf(file.path);
-    let text: string | null = null;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(file.bytes);
-    } catch {
-      // Not UTF-8: sent as a blob.
-    }
-    return {
-      contents: [
-        text !== null
-          ? { uri: params.uri, mimeType, text }
-          : { uri: params.uri, mimeType, blob: btoa(Array.from(file.bytes, (b) => String.fromCharCode(b)).join("")) },
-      ],
-    };
-  });
+  // Each skill's files as resources, through McpServer so that they sit beside the views' ui://
+  // resources (docs/adr/0012). Only each skill's SKILL.md is listed; the other files are read by URI.
+  server.registerResource(
+    "skills",
+    new ResourceTemplate("skill://{+path}", {
+      list: async () => ({
+        resources: (await skills()).map((s) => ({
+          uri: skillUri(s),
+          name: s.name,
+          description: s.frontmatter.description as string,
+          mimeType: "text/markdown",
+          size: s.files.find((f) => f.path === "SKILL.md")!.bytes.length,
+        })),
+      }),
+    }),
+    { title: "Skills" },
+    async (uri) => {
+      const found = await find(uri.href);
+      if (!found) throw new McpError(ErrorCode.InvalidParams, `unknown resource: ${uri.href}`);
+      const { file } = found;
+      const mimeType = mimeTypeOf(file.path);
+      let text: string | null = null;
+      try {
+        text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(file.bytes);
+      } catch {
+        // Not UTF-8: sent as a blob.
+      }
+      return {
+        contents: [
+          text !== null
+            ? { uri: uri.href, mimeType, text }
+            : { uri: uri.href, mimeType, blob: btoa(Array.from(file.bytes, (b) => String.fromCharCode(b)).join("")) },
+        ],
+      };
+    },
+  );
 }
 
 const MIME_TYPES: Record<string, string> = {
@@ -375,6 +441,7 @@ function mimeTypeOf(path: string): string {
 export const mcpHandler: ExportedHandler<Env> = {
   async fetch(request, env, ctx) {
     const props = (ctx as ExecutionContext & { props: McpProps }).props;
+    await logCall(request, props);
     const server = buildServer(env, props, ctx);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

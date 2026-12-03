@@ -139,6 +139,18 @@ export interface ThreadItem extends ThreadSummary {
   /** 閉じたスレッドに結ばれた先で、閉じたあとにシグナルが来た */
   linkedActiveSinceDismissed: boolean;
   linkCandidates: LinkCandidate[];
+  /**
+   * 同じ話題として結んだ、見えるトピック（0056 の決定 1）。groupSameTopics でまとめた行は、
+   * まとめた先（代表以外）の全部が入る。まとめていない行は、直接結んだ先だけ
+   */
+  same: SameTopic[];
+}
+
+/** 同じ話題のトピック（0056）。一覧の行で、まとめた先を示す */
+export interface SameTopic {
+  threadId: string;
+  title: string;
+  dataSourceId: string;
 }
 
 export function summarizeThread(dir: Directory, p: Projections, t: Thread): ThreadSummary {
@@ -188,7 +200,89 @@ export function threadItem(dir: Directory, viewer: Viewer, p: Projections, t: Th
     derivedBall: derivedBall(dir, viewer, p, t),
     linkedActiveSinceDismissed: linkedActiveSinceDismissed(viewer, p, t),
     linkCandidates: linkCandidates(viewer, p, t, index),
+    same: sameLinks(viewer, p, t).map((l) => sameTopic(p, l.threadId)),
   };
+}
+
+function sameTopic(p: Projections, id: string): SameTopic {
+  const u = p.threads[id]!;
+  return { threadId: u.id, title: u.title, dataSourceId: u.dataSourceId };
+}
+
+/** Viewer に見える、同じ話題のリンク（0056。見え方は 0033 のまま） */
+export function sameLinks(viewer: Viewer, p: Projections, t: Thread): ThreadLink[] {
+  return visibleLinks(viewer, p, t).filter((l) => l.kind === 'same');
+}
+
+/**
+ * 同じ話題のリンクでつながった行を 1 行にまとめる（0056 の決定 1）。まとめるのは渡した行の中だけで、
+ * 並びは代表の位置（いちばん前に出てくるメンバーの位置）。代表は状態を持つソースの写しがあるもの、なければ最後に動いたもの。
+ * 代表の行に、ほかのメンバーの名指しの理由・最後の動き・返事待ちを合わせ、same にまとめた先を全部入れる。
+ * fold は 1 段のまま、クエリ層だけで合わせる（0014）
+ */
+export function groupSameTopics(viewer: Viewer, p: Projections, items: ThreadItem[]): ThreadItem[] {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const parent = new Map<string, string>();
+  const find = (id: string): string => {
+    let r = id;
+    while (parent.get(r) !== undefined && parent.get(r) !== r) r = parent.get(r)!;
+    parent.set(id, r);
+    return r;
+  };
+  for (const i of items) parent.set(i.id, i.id);
+  for (const i of items) {
+    const t = p.threads[i.id];
+    if (!t) continue;
+    for (const l of sameLinks(viewer, p, t)) {
+      if (!byId.has(l.threadId)) continue;
+      const a = find(i.id);
+      const b = find(l.threadId);
+      if (a !== b) parent.set(b, a);
+    }
+  }
+  const groups = new Map<string, ThreadItem[]>();
+  for (const i of items) {
+    const r = find(i.id);
+    const g = groups.get(r);
+    if (g) g.push(i);
+    else groups.set(r, [i]);
+  }
+  const out: ThreadItem[] = [];
+  const emitted = new Set<string>();
+  for (const i of items) {
+    const r = find(i.id);
+    if (emitted.has(r)) continue;
+    emitted.add(r);
+    const members = groups.get(r)!;
+    if (members.length === 1) {
+      out.push(i);
+      continue;
+    }
+    const rep = [...members].sort(representativeOrder)[0]!;
+    const others = members.filter((m) => m.id !== rep.id);
+    const reasons = new Set(members.flatMap((m) => m.myTurn));
+    const same = new Map<string, SameTopic>();
+    for (const m of members) for (const s of m.same) if (s.threadId !== rep.id) same.set(s.threadId, s);
+    for (const m of others) same.set(m.id, sameTopic(p, m.id));
+    out.push({
+      ...rep,
+      myTurn: (['assignee', 'named', 'list'] as const).filter((x) => reasons.has(x)),
+      awaiting: members.some((m) => m.awaiting),
+      triage: members.some((m) => m.triage),
+      overdue: members.some((m) => m.overdue),
+      replyExpectedBy: members.reduce<string | null>((by, m) => (m.replyExpectedBy !== null && (by === null || m.replyExpectedBy < by) ? m.replyExpectedBy : by), null),
+      lastActivityAt: members.reduce((at, m) => (m.lastActivityAt > at ? m.lastActivityAt : at), rep.lastActivityAt),
+      same: [...same.values()].sort((a, b) => (a.threadId < b.threadId ? -1 : 1)),
+    });
+  }
+  return out;
+}
+
+/** 代表の選び方: 状態を持つソースの写しがあるもの → 最後に動いたもの → ID */
+function representativeOrder(a: ThreadItem, b: ThreadItem): number {
+  if (!!a.source !== !!b.source) return a.source ? -1 : 1;
+  if (a.lastActivityAt !== b.lastActivityAt) return a.lastActivityAt < b.lastActivityAt ? 1 : -1;
+  return a.id < b.id ? -1 : 1;
 }
 
 /** Viewer に見えるスレッド（読者になっているデータソースのもの） */
@@ -196,7 +290,7 @@ export function listThreads(
   dir: Directory,
   viewer: Viewer,
   p: Projections,
-  opts: { filter?: ThreadFilter; dataSourceId?: string; since?: string; limit?: number } = {},
+  opts: { filter?: ThreadFilter; dataSourceId?: string; since?: string; limit?: number; group?: boolean } = {},
 ): ThreadItem[] {
   const filter = opts.filter ?? 'open';
   const out: ThreadItem[] = [];
@@ -215,7 +309,8 @@ export function listThreads(
     out.push(threadItem(dir, viewer, p, t, (index ??= candidateIndex(p))));
   }
   out.sort((a, b) => (a.lastActivityAt < b.lastActivityAt ? 1 : a.lastActivityAt > b.lastActivityAt ? -1 : a.id < b.id ? -1 : 1));
-  return opts.limit === undefined ? out : out.slice(0, opts.limit);
+  const rows = opts.group ? groupSameTopics(viewer, p, out) : out;
+  return opts.limit === undefined ? rows : rows.slice(0, opts.limit);
 }
 
 /**
@@ -237,7 +332,7 @@ function movedSince(viewer: Viewer, p: Projections, t: Thread, since: string): b
 
 export type SignalView = { direction: 'inbound' | 'outbound' } & Pick<
   SignalRecord,
-  'signalId' | 'channel' | 'from' | 'fromName' | 'to' | 'subject' | 'body' | 'attachments' | 'anchors' | 'at' | 'threadedBy' | 'recorded'
+  'signalId' | 'channel' | 'from' | 'fromName' | 'to' | 'toNames' | 'subject' | 'body' | 'attachments' | 'anchors' | 'at' | 'threadedBy' | 'recorded'
 >;
 
 function signalView(dir: Directory, s: SignalRecord): SignalView {
@@ -248,6 +343,7 @@ function signalView(dir: Directory, s: SignalRecord): SignalView {
     from: s.from,
     ...(s.fromName ? { fromName: s.fromName } : {}),
     to: s.to,
+    ...(s.toNames ? { toNames: s.toNames } : {}),
     subject: s.subject,
     body: s.body,
     attachments: s.attachments,
@@ -271,6 +367,8 @@ export interface TimelineEntry {
   userId?: string | null;
   otherThreadId?: string;
   route?: ThreadLogEntry['route'];
+  /** linked: 同じ話題として結んだ（0056） */
+  linkKind?: 'same';
   fields?: MirrorFields;
   replyExpectedBy?: string | null;
   /** acknowledged: 外したアドレス・リスト宛てか・どのシグナルまでか */
@@ -346,6 +444,7 @@ export function getThreadView(
       if (e.userId !== undefined) entry.userId = e.userId;
       if (e.otherThreadId !== undefined) entry.otherThreadId = e.otherThreadId;
       if (e.route !== undefined) entry.route = e.route;
+      if (e.linkKind !== undefined) entry.linkKind = e.linkKind;
       if (e.kind === 'note') entry.note = { noteId: e.noteId!, body: e.body!, author: e.author ?? { kind: 'user' } };
       if (e.fields !== undefined) entry.fields = e.fields;
       if (e.kind === 'retitled' && e.title !== undefined) entry.title = e.title;

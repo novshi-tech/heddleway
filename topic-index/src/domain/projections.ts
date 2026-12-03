@@ -1,4 +1,4 @@
-import type { AddressRef, Anchors, Author, FileRef, LinkRoute, MirrorFields, ThreadedBy } from './events';
+import type { AddressRef, Anchors, Author, FileRef, LinkKind, LinkRoute, MirrorFields, SuggestedAction, ThreadedBy } from './events';
 import type { Channel } from './entities';
 
 /** スレッドのログの位置（時刻・seq の順。sortLog と同じ） */
@@ -88,6 +88,8 @@ export interface ThreadLogEntry {
   /** linked / unlinked: 相手のスレッドと経路 */
   otherThreadId?: string;
   route?: LinkRoute;
+  /** linked: 同じ話題として結んだ（0056）。関連なら省く */
+  linkKind?: 'same';
   /** note: メモの ID・本文・書き手（0039 の決定 2） */
   noteId?: string;
   body?: string;
@@ -113,10 +115,27 @@ export interface SourceState {
   due: string | null;
 }
 
+/** エージェントの提案と、その決着（0056 の決定 2） */
+export interface Suggestion {
+  suggestionId: string;
+  forUserId: string;
+  action: SuggestedAction;
+  reason: string;
+  author: Author;
+  actorUserId: string;
+  at: string;
+  status: 'open' | 'accepted' | 'declined' | 'done';
+  resolvedAt?: string;
+  resolvedBy?: string;
+  result?: string;
+}
+
 /** 他のスレッドへの辺（無向）。両端のスレッドに同じものが載る */
 export interface ThreadLink {
   threadId: string;
   route: LinkRoute;
+  /** 同じ話題のリンクだけ 'same'。省略は関連（今までの投影には無い。0056） */
+  kind?: LinkKind;
   linkedAt: string;
   actorUserId: string;
 }
@@ -131,6 +150,8 @@ export interface Thread extends CommState {
   log: ThreadLogEntry[];
   /** 結んだスレッド（threadId 順） */
   links: ThreadLink[];
+  /** エージェントの提案（0056）。承認する本人にだけ見せる（クエリ層）。今までの投影には無い */
+  suggestions?: Suggestion[];
   /** ソースの状態の写し（ThreadMirrored）。写しを受けたことがなければ null。完了は closedAtSource、件名は title に入る */
   source: SourceState | null;
   /** 写しのソースの区切り（課題キー）。写しでできたスレッドを課題キーで引くため */
@@ -147,6 +168,8 @@ export interface SignalRecord {
   /** 送り主の表示名（0054） */
   fromName?: string;
   to: AddressRef[];
+  /** 宛先の表示名（0054） */
+  toNames?: { value: string; name: string }[];
   subject?: string;
   body: string;
   anchors: Anchors;

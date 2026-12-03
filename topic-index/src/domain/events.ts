@@ -72,6 +72,8 @@ export const SignalObserved = z.object({
   /** ソースが添えた送り主の表示名（メールの From の名前・Teams や LINE の表示名）。名寄せには使わず、画面の呼び方の手がかりだけ（0054） */
   fromName: z.string().max(200).optional(),
   to: z.array(AddressRef),
+  /** ソースが添えた宛先の表示名（アドレスの値 → 名前。Jira のメンション・担当者など）。fromName と同じく画面の呼び方の手がかりだけ（0054） */
+  toNames: z.array(z.object({ value: z.string(), name: z.string().max(200) })).max(100).optional(),
   subject: z.string().optional(),
   body: z.string(),
   anchors: Anchors.default({}),
@@ -139,6 +141,14 @@ export const LinkRoute = z.enum(['sent', 'anchor', 'manual']);
 export type LinkRoute = z.infer<typeof LinkRoute>;
 
 /**
+ * リンクの種類（0056 の決定 1）
+ * - related: 関連（今までのリンクはすべてこれ）
+ * - same: 同じ話題。一覧では 1 行にまとめて見せる（クエリ層）
+ */
+export const LinkKind = z.enum(['related', 'same']);
+export type LinkKind = z.infer<typeof LinkKind>;
+
+/**
  * スレッド a と b を結ぶ（op: unlink で外す）。無向で、1 つのイベントが両方のスレッドの投影に載る。
  * 追記で、元の判断は消さない
  */
@@ -147,6 +157,8 @@ export const ThreadLinked = z.object({
   b: z.string(),
   op: z.enum(['link', 'unlink']).default('link'),
   route: LinkRoute,
+  /** 同じスレッドの組を別の種類で張り直すと、種類が変わる（0056） */
+  kind: LinkKind.default('related'),
   actorUserId: z.string(),
   reason: z.string().optional(),
 });
@@ -237,6 +249,51 @@ export const AttentionAcknowledged = z.object({
  */
 export const ThreadRetitled = z.object({ threadId: z.string(), title: z.string().min(1), actorUserId: z.string(), reason: z.string().optional() });
 
+/**
+ * エージェントの提案の中身（0056 の決定 2）。索引の操作（片付け・担当・アテンションを外す・同じ話題として結ぶ）か、
+ * エージェントの作業（agent_task。承認しても本体は何もしない。エージェントが拾って実行する）
+ */
+export const SuggestedAction = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('dismiss') }),
+  z.object({ kind: z.literal('claim') }),
+  z.object({ kind: z.literal('acknowledge') }),
+  z.object({ kind: z.literal('link_same'), otherThreadId: z.string() }),
+  z.object({
+    kind: z.literal('agent_task'),
+    /** 一覧に出す一言（何をするか） */
+    summary: z.string().trim().min(1).max(200),
+    /** それだけで実行できる中身（送るなら宛先と文面の全文）。実行するエージェントは提案を作った会話の文脈を持たない */
+    detail: z.string().max(20000).optional(),
+  }),
+]);
+export type SuggestedAction = z.infer<typeof SuggestedAction>;
+
+/**
+ * エージェントの提案（0056 の決定 2）。承認する人（forUserId）にだけ見える。スレッドの経過・更新時刻・担当・名指しは動かさない
+ */
+export const ThreadSuggested = z.object({
+  suggestionId: z.string(),
+  threadId: z.string(),
+  forUserId: z.string(),
+  action: SuggestedAction,
+  reason: z.string().trim().min(1).max(2000),
+  author: Author.default({ kind: 'user' }),
+  actorUserId: z.string(),
+});
+
+/**
+ * 提案の決着（0056 の決定 2）。accepted / declined は承認する本人が書く。done はエージェントの作業を実行した書き手が書く（accepted の agent_task だけ）。
+ * 索引の操作の提案は、accepted と同じ書き込みでその操作のイベントが入る
+ */
+export const SuggestionResolved = z.object({
+  suggestionId: z.string(),
+  threadId: z.string(),
+  decision: z.enum(['accepted', 'declined', 'done']),
+  actorUserId: z.string(),
+  /** done: 実行した結果の一言 */
+  result: z.string().max(2000).optional(),
+});
+
 /** 返事期待の期限超過（Cron の見回り）。冪等: 同じ送信に 1 回だけ */
 export const ReplyOverdue = z.object({ threadId: z.string(), signalId: z.string(), replyExpectedBy: z.string() });
 
@@ -253,6 +310,8 @@ export const EventPayloads = {
   OutboundRecorded,
   ReplyOverdue,
   AttentionAcknowledged,
+  ThreadSuggested,
+  SuggestionResolved,
 } as const;
 
 export type EventType = keyof typeof EventPayloads;

@@ -1,4 +1,4 @@
-import { createTopicIndex, type TopicIndexConfig } from "../topic-index/src/feature";
+import { createTopicIndex, suggestionsAppHtml, type TopicIndexConfig } from "../topic-index/src/feature";
 import { GRAPH_SCOPE } from "../topic-index/src/connectors/graph/scope";
 import { JIRA_SCOPE } from "../topic-index/src/connectors/jira/api";
 import { GMAIL_SCOPE } from "../topic-index/src/connectors/gmail/scope";
@@ -45,6 +45,8 @@ interface TopicIndexEnv {
   MURMUR_BM_NEXT_SERVICE?: string;
   // Patrol interval of the Google Tasks connector, in minutes. Unset or invalid: every tick (the topic index's 0041).
   MURMUR_TASKS_POLL_MINUTES?: string;
+  // Where the suggestions page sends "run what I approved" (the topic index's 0056): a URL with {prompt}, e.g. https://claude.ai/new?q={prompt}.
+  TOPIC_INDEX_AGENT_URL?: string;
 }
 
 const NAME = "topic-index";
@@ -58,6 +60,12 @@ export function parsePollMinutes(value: string | undefined): number | undefined 
   if (!text || !/^\d+$/.test(text)) return undefined;
   const n = Number(text);
   return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}
+
+// Only an https URL with the {prompt} placeholder; anything else shows the prompt text alone.
+function agentLaunchUrl(value: string | undefined): string | undefined {
+  const v = value?.trim();
+  return v && v.startsWith("https://") && v.includes("{prompt}") ? v : undefined;
 }
 
 export function topicIndexFeature(env: Env): Feature | null {
@@ -94,6 +102,7 @@ export function topicIndexFeature(env: Env): Feature | null {
     queue: m.MURMUR_QUEUE,
     sharedServices: splitList(m.MURMUR_SHARED_SERVICES),
     tasksPollMinutes: parsePollMinutes(m.MURMUR_TASKS_POLL_MINUTES),
+    agentLaunchUrl: agentLaunchUrl(m.TOPIC_INDEX_AGENT_URL),
     connectors: m.MURMUR_WEBHOOK_SECRET
       ? { publicUrl: `${publicUrl(env)}/${NAME}`, gateway: port, webhookKey: m.MURMUR_WEBHOOK_SECRET }
       : undefined,
@@ -110,6 +119,18 @@ export function topicIndexFeature(env: Env): Feature | null {
       linkText: "今やること・参加中のリストを見る",
       render: (userId, page, ctx) => topicIndex.userPage(userId, page, ctx),
       isHome: (userId) => topicIndex.isHome(userId),
+      action: (userId, page, ctx) => topicIndex.userAction(userId, page, ctx),
+    },
+    // The suggestions as a view in the agent's conversation (the topic index's 0056, docs/adr/0012). The same
+    // decisions are on the suggestions page under /features/topic-index/suggestions.
+    mcpView: {
+      tool: "topic_index_suggestions",
+      title: "トピック索引の提案",
+      description:
+        "Shows the user's open suggestions in the topic index (made with POST /suggestions) so that the user approves or declines them. " +
+        "Call it after making suggestions when the user wants to decide in this conversation.",
+      path: "/suggestions",
+      html: suggestionsAppHtml(),
     },
     fetch: (request, ctx) => topicIndex.fetch(request, ctx),
     scheduled: (_controller, ctx) => topicIndex.scheduled(ctx),

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AddressRef, Anchors, Author, Channel, FileRef, MirrorFields } from '../domain';
+import { AddressRef, Anchors, Author, Channel, FileRef, MirrorFields, SuggestedAction } from '../domain';
 
 // HTTP API の入力スキーマ。キーはツール定義に合わせて snake_case。
 // ツールの一覧は計画 v2 の「スタンド接続」の表（ステップ 5）。スキルの API の表と合わせる
@@ -14,6 +14,8 @@ export const ListThreadsQuery = z.object({
   since: Instant.optional(),
   /** 返す件数の上限。新しい順（lastActivityAt）の先頭から。省略すれば全部 */
   limit: z.coerce.number().int().min(1).max(500).optional(),
+  /** same: 同じ話題のリンクでつながったトピックを 1 行にまとめる（0056）。省略すればまとめない */
+  group: z.enum(['same']).optional(),
 });
 
 export const GetThreadQuery = z.object({ since: Instant.optional() });
@@ -34,7 +36,12 @@ export const ClaimBody = z
   })
   .default({});
 
-export const LinkBody = z.object({ thread_id: z.string(), reason: z.string().optional() });
+export const LinkBody = z.object({
+  thread_id: z.string(),
+  /** same: 同じ話題（一覧で 1 行にまとめる。0056）。省略すれば、結んであればその種類のまま、なければ関連。結んであるものを別の種類で送ると種類が変わる */
+  kind: z.enum(['related', 'same']).optional(),
+  reason: z.string().optional(),
+});
 
 /**
  * 名指しを外す（0038 の決定 3・4）。until_signal_id までの名指しを外す（省けばスレッドの最新のシグナルまで）。
@@ -210,3 +217,42 @@ export const ConnectJiraBody = z.object({
   site: z.string().min(1).optional(),
   project: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional(),
 });
+
+// ---- エージェントの提案と本人の承認（0056 の決定 3） ----
+
+/** 提案の中身（REST の形。thread_id は snake_case） */
+const SuggestedActionBody = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('dismiss') }),
+  z.object({ kind: z.literal('claim') }),
+  z.object({ kind: z.literal('acknowledge') }),
+  z.object({ kind: z.literal('link_same'), thread_id: z.string() }),
+  z.object({ kind: z.literal('agent_task'), summary: z.string(), detail: z.string().optional() }),
+]);
+
+export function toSuggestedAction(a: z.infer<typeof SuggestedActionBody>): SuggestedAction {
+  return SuggestedAction.parse(a.kind === 'link_same' ? { kind: 'link_same', otherThreadId: a.thread_id } : a);
+}
+
+/** 提案をまとめて作る（本人宛て）。author はエージェントの印 */
+export const SuggestBody = z.object({
+  items: z
+    .array(z.object({ thread_id: z.string(), action: SuggestedActionBody, reason: z.string() }))
+    .min(1)
+    .max(100),
+  author: Author.optional(),
+});
+
+export const ListSuggestionsQuery = z.object({ status: z.enum(['open', 'accepted', 'declined', 'done']).default('open') });
+
+/** 提案をまとめて決める。承認した索引の操作は本人の操作として入る */
+export const ResolveSuggestionsBody = z.object({
+  items: z
+    .array(z.object({ thread_id: z.string(), suggestion_id: z.string() }))
+    .min(1)
+    .max(100),
+  /** cancel: 承認してまだ実行していないエージェントの作業の承認を取り消す */
+  decision: z.enum(['accepted', 'declined', 'cancel']),
+});
+
+/** エージェントの作業を実行したら閉じる */
+export const CompleteSuggestionBody = z.object({ thread_id: z.string(), result: z.string().max(2000).optional() });

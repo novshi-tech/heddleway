@@ -31,6 +31,11 @@ import {
   RecordSentBody,
   ReopenBody,
   RetitleBody,
+  SuggestBody,
+  ListSuggestionsQuery,
+  ResolveSuggestionsBody,
+  CompleteSuggestionBody,
+  toSuggestedAction,
 } from '../api/schemas';
 import { bearerToken } from '../auth/bearer';
 import type { Connections } from '../app/connections';
@@ -168,7 +173,7 @@ export function createApp(opts: HttpOptions) {
 
   api.get('/threads', async (c) => {
     const q = ListThreadsQuery.parse(c.req.query());
-    return c.json(await c.var.service.listThreads(c.var.userId, { filter: q.filter, dataSourceId: q.data_source, since: q.since, limit: q.limit }));
+    return c.json(await c.var.service.listThreads(c.var.userId, { filter: q.filter, dataSourceId: q.data_source, since: q.since, limit: q.limit, group: q.group === 'same' }));
   });
 
   api.get('/threads/:id', async (c) => {
@@ -206,7 +211,7 @@ export function createApp(opts: HttpOptions) {
 
   api.post('/threads/:id/links', async (c) => {
     const b = LinkBody.parse(await json(c));
-    return c.json(await c.var.service.linkThreads(c.var.userId, { threadId: c.req.param('id'), otherThreadId: b.thread_id, reason: b.reason }));
+    return c.json(await c.var.service.linkThreads(c.var.userId, { threadId: c.req.param('id'), otherThreadId: b.thread_id, kind: b.kind, reason: b.reason }));
   });
 
   api.post('/threads/:id/unlink', async (c) => {
@@ -242,6 +247,33 @@ export function createApp(opts: HttpOptions) {
         acknowledge: b.acknowledge,
       }),
     );
+  });
+
+  api.post('/suggestions', async (c) => {
+    const b = SuggestBody.parse(await json(c));
+    return c.json(
+      await c.var.service.suggest(c.var.userId, {
+        items: b.items.map((i) => ({ threadId: i.thread_id, action: toSuggestedAction(i.action), reason: i.reason })),
+        author: b.author,
+      }),
+    );
+  });
+
+  api.get('/suggestions', async (c) => {
+    const q = ListSuggestionsQuery.parse(c.req.query());
+    return c.json(await c.var.service.listSuggestions(c.var.userId, q.status));
+  });
+
+  api.post('/suggestions/resolve', async (c) => {
+    const b = ResolveSuggestionsBody.parse(await json(c));
+    return c.json(
+      await c.var.service.resolveSuggestions(c.var.userId, { items: b.items.map((i) => ({ threadId: i.thread_id, suggestionId: i.suggestion_id })), decision: b.decision }),
+    );
+  });
+
+  api.post('/suggestions/:id/done', async (c) => {
+    const b = CompleteSuggestionBody.parse(await json(c));
+    return c.json(await c.var.service.completeSuggestion(c.var.userId, { threadId: b.thread_id, suggestionId: c.req.param('id'), result: b.result }));
   });
 
   api.post('/threads/:id/dismiss', async (c) => {

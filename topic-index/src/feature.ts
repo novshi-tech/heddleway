@@ -1,6 +1,6 @@
 import { drizzle } from 'drizzle-orm/d1';
 import { TopicIndexService, randomIds, systemClock } from './app/service';
-import { DEFAULT_POLICY, type ThreadingMode } from './domain';
+import { DEFAULT_POLICY, DomainError, type ThreadingMode } from './domain';
 import { verifyWebhookSignature } from './auth/webhook';
 import { DummyConnector } from './connectors/dummy/connector';
 import { D1DummyBackend } from './connectors/dummy/d1-backend';
@@ -10,6 +10,8 @@ import { AnthropicLlm } from './ingest/llm';
 import { createApp, type ConnectorHttp } from './http/app';
 import { kindOf, renderMyLists } from './http/my-lists';
 import { renderNow, renderSection, renderThread, tabs, type NowSection, type PageList } from './http/now';
+import { parseItemValue, renderSuggestions } from './http/suggestions-page';
+import type { ThreadOp } from './app/service';
 import type { ConnectionView } from './app/connections';
 import type { ListView } from './domain';
 import { d1Repo, type Db } from './store/d1';
@@ -68,6 +70,11 @@ export interface TopicIndexConfig {
    * Gmail と別に延ばせるようにする。なければ見回りのたび（Cron の間隔）。Tasks のコネクタが使う
    */
   tasksPollMinutes?: number;
+  /**
+   * 提案の画面の「エージェントに実行を頼む」の行き先（0056 の決定 4）。{prompt} に頼む文面が入る（例 https://claude.ai/new?q={prompt}）。
+   * 特定のエージェントに縛らないよう、デプロイの設定で決める。なければ文面だけ出す
+   */
+  agentLaunchUrl?: string;
   /** 外部コネクタ（0024）。なければ /api/connections と Webhook の口は 404 */
   connectors?: {
     /** トピック索引の公開 URL（Webhook の受け口の URL になる） */
@@ -92,6 +99,11 @@ export interface TopicIndexHandlers {
   userPage(userId: string, page: { path: string; base: string }, ctx: ExecutionContext): Promise<{ title: string; body: string } | null>;
   /** 本人の画面を Heddleway のトップにするか（どれかのリストのメンバーなら。ゲートウェイの docs/adr/0011）。User を作らない */
   isHome(userId: string): Promise<boolean>;
+  /**
+   * 本人の画面から送ったフォーム（0056）。ゲートウェイがサインインと同じオリジンを確かめて渡す。
+   * 'suggestions' は提案の承認・却下、'threads/<ID>' は 1 タップの操作。戻り先（画面の根の下）を返す。ない経路は null
+   */
+  userAction(userId: string, page: { path: string; base: string; form: FormData }, ctx: ExecutionContext): Promise<{ location: string } | null>;
 }
 
 /** Queues の sendBatch の 1 回の上限（100 件） */
@@ -359,11 +371,15 @@ export function createTopicIndex(config: TopicIndexConfig, authenticate: Gateway
       // 今やることと区分の画面（0052）。リストの種類はデータソースの出所で決まるので、接続の状態は読まない
       const section = /^(?:(mine|awaiting|triage)|attention(?:\/([A-Za-z0-9_-]{1,128}))?)$/.exec(path);
       if (path === '' || section) {
-        const data = await service.myLists(userId);
+        const data = await service.myLists(userId, { group: true });
         const lists = data.lists.map((l) => pageList(l.dataSource, l.shared));
-        const input = { base, name: data.name, lists, threads: data.threads, now };
+        const input = { base, name: data.name, lists, threads: data.threads, now, suggestions: data.suggestions };
         if (path === '') return { title: '今やること', body: renderNow(input) };
         return renderSection(input, (section![1] as NowSection | undefined) ?? 'attention', section![2]);
+      }
+      if (path === 'suggestions') {
+        const data = await service.suggestionsPage(userId);
+        return renderSuggestions({ base, ...data, agentLaunchUrl: config.agentLaunchUrl, now });
       }
       const m = /^threads\/([A-Za-z0-9_-]{1,128})$/.exec(path);
       if (!m) return null;
@@ -372,8 +388,35 @@ export function createTopicIndex(config: TopicIndexConfig, authenticate: Gateway
       const list = pageList(data.view.dataSource, data.shared);
       return {
         title: data.view.thread.title,
-        body: renderThread({ base, thread: data.view.thread, list, assigneeNames: data.assigneeNames, counterparts: data.counterparts, linked: data.linked, entries: data.entries, now, sourceLink: data.lineConversation ? { href: lineTalkUrl(data.lineConversation), label: 'LINE のトークを開く' } : null }),
+        body: renderThread({ base, thread: data.view.thread, list, assigneeNames: data.assigneeNames, counterparts: data.counterparts, linked: data.linked, entries: data.entries, now, actions: data.actions, sourceLink: data.lineConversation ? { href: lineTalkUrl(data.lineConversation), label: 'LINE のトークを開く' } : null }),
       };
+    },
+
+    async userAction(userId, { path, base, form }) {
+      const service = build(config);
+      if (path === 'suggestions') {
+        // 行の「承認」「却下」「承認を取り消す」（one）か、選んだものをまとめて（item と decision）
+        const one = form.get('one');
+        let decision: 'accepted' | 'declined' | 'cancel';
+        let values: string[];
+        if (typeof one === 'string' && one !== '') {
+          const [d, ...rest] = one.split('|');
+          decision = d === 'accepted' ? 'accepted' : d === 'cancel' ? 'cancel' : 'declined';
+          values = [rest.join('|')];
+        } else {
+          decision = form.get('decision') === 'accepted' ? 'accepted' : 'declined';
+          values = form.getAll('item').filter((v): v is string => typeof v === 'string');
+        }
+        const items = values.map(parseItemValue).filter((x): x is { threadId: string; suggestionId: string } => x !== null);
+        // 古い画面から送られた（もう見えない・決着した）ものは、画面を出し直すだけ
+        if (items.length > 0) await ignoreDomainError(service.resolveSuggestions(userId, { items, decision }));
+        return { location: `${base}/suggestions` };
+      }
+      const m = /^threads\/([A-Za-z0-9_-]{1,128})$/.exec(path);
+      if (!m) return null;
+      const op = form.get('op');
+      if (op === 'claim' || op === 'release' || op === 'acknowledge' || op === 'dismiss' || op === 'reopen') await ignoreDomainError(service.threadAction(userId, m[1]!, op as ThreadOp));
+      return { location: `${base}/threads/${m[1]}` };
     },
 
     async scheduled(ctx) {
@@ -412,3 +455,14 @@ function pageList(ds: Pick<ListView['dataSource'], 'id' | 'name' | 'origin'>, sh
   const o = ds.origin;
   return { id: ds.id, name: ds.name, kind: kindOf({ dataSource: ds }, connection), shared, jiraSite: o?.kind === 'jira' ? o.site : null };
 }
+
+/** 画面のフォームの操作で、コアが断ったもの（見えない・もう済んだ・今はできない）は画面を出し直すだけにする */
+async function ignoreDomainError(p: Promise<unknown>): Promise<void> {
+  try {
+    await p;
+  } catch (err) {
+    if (!(err instanceof DomainError)) throw err;
+    console.warn(JSON.stringify({ msg: 'user_action_refused', code: err.code, message: err.message }));
+  }
+}
+export { suggestionsAppHtml } from './http/suggestions-app';

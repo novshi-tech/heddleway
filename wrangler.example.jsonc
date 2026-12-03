@@ -56,7 +56,7 @@
     // Optional: "TUNNEL_PAIRING": "off" stops users from pairing local services over tunnel
     // connections (docs/adr/0003, the TUNNEL Durable Object); services already paired keep working.
     // "TUNNEL_CALLBACK": "off" stops local services from calling the gateway back as their owners.
-    // "MCP_SKILLS" (docs/adr/0012): "uploaded" serves the skills of the plugins admins uploaded through the
+    // "MCP_SKILLS" (docs/adr/0013): "uploaded" serves the skills of the plugins admins uploaded through the
     // connector (Skills over MCP); "all" also the built-in ones, which each user may turn off at this gateway.
     // Off by default.
   }

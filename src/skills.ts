@@ -3,7 +3,7 @@ import { builtinNames, inflate, zipEntries } from "./plugins";
 import { registryFor } from "./registry";
 import { vaultFor } from "./vault";
 
-// Skills over MCP (docs/adr/0012, the MCP extension io.modelcontextprotocol/skills, SEP-2640):
+// Skills over MCP (docs/adr/0013, the MCP extension io.modelcontextprotocol/skills, SEP-2640):
 // the skills of the plugins this gateway hands out as zips (src/plugins.ts), served as
 // skill://<plugin>/<skill>/<file> resources. The built-in skills are the same at every
 // deployment, so a person who connects the gateways of several organizations would get

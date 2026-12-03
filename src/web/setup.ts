@@ -42,7 +42,7 @@ function claudeCode(plugins: Plugin[]): Html | false {
 
 export const SKILLS_SETTING_PATH = "/setup/skills";
 
-// Skills over MCP (src/skills.ts, docs/adr/0012): what the connector brings with it, and the
+// Skills over MCP (src/skills.ts, docs/adr/0013): what the connector brings with it, and the
 // user's switch for the built-in skills, which every gateway would otherwise serve again.
 function connectorSkills(env: Env, builtinOn: boolean, saved: boolean): Html | false {
   const mode = skillsMode(env);

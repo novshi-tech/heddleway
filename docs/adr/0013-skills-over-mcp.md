@@ -1,7 +1,7 @@
-# 0012 スキルをコネクタで届ける(Skills over MCP)と、複数のゲートウェイでの重なり
+# 0013 スキルをコネクタで届ける(Skills over MCP)と、複数のゲートウェイでの重なり
 
 - 状態: 提案(2026-12-02)。実装は同じ PR に入れた
-- 関連: [0004](0004-one-deployment-per-organization.md)(1 つの組織に 1 つのデプロイ)、MCP の拡張 `io.modelcontextprotocol/skills`(SEP-2640)
+- 関連: [0004](0004-one-deployment-per-organization.md)(1 つの組織に 1 つのデプロイ)、[0012](0012-feature-views-for-mcp-apps.md)(MCP Apps。同じく MCP の拡張で、リソースを並べて出す)、MCP の拡張 `io.modelcontextprotocol/skills`(SEP-2640)
 
 ## 背景
 

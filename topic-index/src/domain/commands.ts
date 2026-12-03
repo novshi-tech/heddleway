@@ -1,7 +1,7 @@
 import type { CoreContext } from './context';
 import type { Directory } from './directory';
 import { DomainError } from './errors';
-import { draft, type AddressRef, type Author, type DraftEvent, type ThreadChoice } from './events';
+import { draft, type AddressRef, type Author, type LinkKind, type DraftEvent, type ThreadChoice } from './events';
 import type { Projections, SignalRecord, Thread } from './projections';
 import { addressKey, comparePos, isPending, sameAddress } from './comm';
 import { isListAddress, isStatefulSource, isTaskSource, linkCandidates, listKindOf, pendingListSignalsFor, readerOfAddress } from './turn';
@@ -29,19 +29,28 @@ export function visibleSignalOrThrow(p: Projections, viewer: Viewer, signalId: s
 // ---- 片付けと開き直し ----
 
 /**
- * タスクのサービスのスレッドは、完了も開き直しもソースで付ける（写しの closed。0039 の決定 3）。
- * 写しが 1 度も届いていないスレッド（記録だけでできて、ソースのタスクに結び付かなかったもの。区切りの取り違えの残り）は、
- * ソースで閉じる手段がないので、片付け・開き直しを許す。
+ * 状態を持つソース（Jira・Bitbucket・To Do・Google Tasks）のスレッドは、完了をソースで付け、索引は写しの closed で閉じる（0039 の決定 3・0057）。
+ * 片付けは共有リストでは読者全員の一覧から消す操作で、ソースの完了と 2 つの「終わり」がずれるので断る。完了はエージェントの作業（agent_task）で提案する。
+ * 写しが 1 度も届いていないスレッド（記録だけでできて、ソースに結び付かなかったもの）は、ソースで閉じる手段がないので許す。
  * リストを外した（もう写さない）データソースのスレッドも、ソースの完了が届かないので許す（sourceFollowed が false。2026-12-01）
  */
-function refuseTask(dir: Directory, t: Thread, sourceFollowed: boolean): void {
+function refuseStateful(dir: Directory, t: Thread, sourceFollowed: boolean): void {
+  const ds = dir.dataSource(t.dataSourceId);
+  if (isStatefulSource(ds) && t.sourceKey != null && sourceFollowed) throw new DomainError('invalid', `thread ${t.id} follows ${ds?.name ?? t.dataSourceId}; complete it at the source`);
+}
+
+/**
+ * タスクのサービスのスレッドは、開き直しもソースで付ける（0039 の決定 3）。
+ * Jira などの課題は、0057 より前に片付けたものを戻せるように、再開を許す
+ */
+function refuseTaskReopen(dir: Directory, t: Thread, sourceFollowed: boolean): void {
   const ds = dir.dataSource(t.dataSourceId);
   if (isTaskSource(ds) && t.sourceKey != null && sourceFollowed) throw new DomainError('invalid', `thread ${t.id} is a task in ${ds?.name ?? t.dataSourceId}; complete or reopen it at the source`);
 }
 
 export function dismissThread(p: Projections, viewer: Viewer, dir: Directory, input: { threadId: string; reason: string }, sourceFollowed = true): DraftEvent[] {
   const t = visibleThreadOrThrow(p, viewer, input.threadId);
-  refuseTask(dir, t, sourceFollowed);
+  refuseStateful(dir, t, sourceFollowed);
   if (!input.reason.trim()) throw new DomainError('invalid', 'reason is required');
   if (t.dismissed) return [];
   return [draft('ThreadDismissed', { threadId: t.id, actorUserId: viewer.userId, reason: input.reason })];
@@ -49,7 +58,7 @@ export function dismissThread(p: Projections, viewer: Viewer, dir: Directory, in
 
 export function reopenThread(p: Projections, viewer: Viewer, dir: Directory, input: { threadId: string; reason?: string }, sourceFollowed = true): DraftEvent[] {
   const t = visibleThreadOrThrow(p, viewer, input.threadId);
-  refuseTask(dir, t, sourceFollowed);
+  refuseTaskReopen(dir, t, sourceFollowed);
   if (!t.dismissed) return [];
   return [draft('ThreadReopened', { threadId: t.id, actorUserId: viewer.userId, reason: input.reason })];
 }
@@ -245,14 +254,18 @@ export function acknowledgeAttention(
 export function linkThreads(
   p: Projections,
   viewer: Viewer,
-  input: { threadId: string; otherThreadId: string; reason?: string },
+  input: { threadId: string; otherThreadId: string; kind?: LinkKind; reason?: string },
 ): DraftEvent[] {
   const a = visibleThreadOrThrow(p, viewer, input.threadId);
   const b = visibleThreadOrThrow(p, viewer, input.otherThreadId);
   if (a.id === b.id) throw new DomainError('invalid', 'cannot link a thread to itself');
-  if (a.links.some((l) => l.threadId === b.id)) return [];
-  const route = linkCandidates(viewer, p, a).some((c) => c.threadId === b.id) ? 'anchor' : 'manual';
-  return [draft('ThreadLinked', { a: a.id, b: b.id, op: 'link', route, actorUserId: viewer.userId, reason: input.reason })];
+  const existing = a.links.find((l) => l.threadId === b.id);
+  // 種類を省いたら、結んであればその種類のまま（同じ話題を関連に戻さない）、なければ関連
+  const kind = input.kind ?? existing?.kind ?? 'related';
+  // 同じ種類で結んであれば何もしない。種類だけ違えば、経路はそのままで張り直す（0056）
+  if (existing && (existing.kind ?? 'related') === kind) return [];
+  const route = existing?.route ?? (linkCandidates(viewer, p, a).some((c) => c.threadId === b.id) ? 'anchor' : 'manual');
+  return [draft('ThreadLinked', { a: a.id, b: b.id, op: 'link', route, kind, actorUserId: viewer.userId, reason: input.reason })];
 }
 
 /** リンクを外す。両端とも読める必要がある（見えない辺は結んでいないのと同じ扱い。0033 の 3） */
@@ -265,5 +278,5 @@ export function unlinkThreads(
   const link = a.links.find((l) => l.threadId === input.otherThreadId);
   const other = link ? p.threads[link.threadId] : undefined;
   if (!link || !other || !canReadDataSource(viewer, other.dataSourceId)) return [];
-  return [draft('ThreadLinked', { a: a.id, b: link.threadId, op: 'unlink', route: link.route, actorUserId: viewer.userId, reason: input.reason })];
+  return [draft('ThreadLinked', { a: a.id, b: link.threadId, op: 'unlink', route: link.route, kind: link.kind ?? 'related', actorUserId: viewer.userId, reason: input.reason })];
 }

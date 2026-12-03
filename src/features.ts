@@ -32,6 +32,23 @@ export interface Feature {
     // Whether the page's root is the user's home (docs/adr/0011): `/` sends them there, and the
     // connections move to `/connections`. Absent or false keeps the connections at `/`.
     isHome?(userId: string): Promise<boolean>;
+    // A form posted from the page (POST under `/features/<name>/...`, same origin only; the topic index's 0056).
+    // The gateway checks the session and the origin and passes the form; the feature does the user's own
+    // operation and returns where to go next (a path under the root), or null when there is no such action.
+    action?(userId: string, page: { path: string; base: string; form: FormData }, ctx: ExecutionContext): Promise<{ location: string } | null>;
+  };
+  // A view shown in the conversation of an MCP Apps host (docs/adr/0012): the gateway adds one MCP tool that
+  // reads `path` under `/api/<name>` for the user (as api_get with the feature's identity credential) and links
+  // the `ui://` resource holding `html`. The view reads and writes through api_get / api_request with that
+  // credential, so it can do only what the feature's REST allows, and the feature keeps the same operations
+  // on its own pages. Hosts without MCP Apps get the tool's JSON as text.
+  mcpView?: {
+    tool: string;
+    title: string;
+    // What the tool shows; the gateway adds the organization.
+    description: string;
+    path: string;
+    html: string;
   };
   // Requests under `/api/<name>` arrive as `/api/...`, public ones under `/<name>` with the prefix removed.
   fetch(request: Request, ctx: ExecutionContext): Promise<Response>;

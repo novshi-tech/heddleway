@@ -121,6 +121,11 @@ a.button.quiet { background: transparent; color: var(--action); }
 .row-title { display: block; margin: 0; font-weight: 700; line-height: 1.45; }
 .row-sub { display: block; margin: 0; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.check-title { display: flex; align-items: flex-start; gap: .5rem; color: var(--ink); cursor: pointer; }
+.check-title input { flex: none; width: 1.1rem; height: 1.1rem; margin: .2rem 0 0; }
+.bulk-actions { margin: -0.75rem 0 1.5rem; }
+.bulk-sticky { position: sticky; bottom: 0; z-index: 1; padding: .6rem 0 calc(.6rem + env(safe-area-inset-bottom)); background: var(--bg); }
+.thread-actions { margin: 0 0 1.25rem; }
 
 .choices > li { padding: 0; }
 .choices a { display: flex; flex: 1; align-items: center; gap: 1rem; padding: .8rem 1rem; color: inherit; text-decoration: none; }

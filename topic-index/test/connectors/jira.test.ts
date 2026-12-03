@@ -58,7 +58,9 @@ describe('H9 Jira の写像（純関数）', () => {
       dataSourceId: 'ds_j',
       channel: 'jira',
       from: { channel: 'jira', value: MORI },
+      fromName: '森',
       to: [{ channel: 'jira', value: KATO }],
+      toNames: [{ value: KATO, name: '加藤' }],
       subject: '[SPW-2040] 物件の立ち上げ',
       body: '鍵の受け渡しを確認する。SPW-1043 の続き',
       anchors: { messageId: 'SPW-2040', threadKey: 'SPW-2040', jiraKeys: ['SPW-1043'] },
@@ -74,6 +76,7 @@ describe('H9 Jira の写像（純関数）', () => {
     expect(commentSignal('ds_j', issue(), withMention)).toMatchObject({
       from: { channel: 'jira', value: KATO },
       to: [{ channel: 'jira', value: ME }],
+      toNames: [{ value: ME, name: '野瀬' }],
       body: '@野瀬 確認お願いします',
       anchors: { messageId: 'SPW-2040#c46922', threadKey: 'SPW-2040' },
       sourceRef: 'jira:SPW-2040#c46922',
