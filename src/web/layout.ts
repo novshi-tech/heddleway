@@ -124,6 +124,7 @@ a.button.quiet { background: transparent; color: var(--action); }
 .check-title { display: flex; align-items: flex-start; gap: .5rem; color: var(--ink); cursor: pointer; }
 .check-title input { flex: none; width: 1.1rem; height: 1.1rem; margin: .2rem 0 0; }
 .bulk-actions { margin: -0.75rem 0 1.5rem; }
+.thread-actions { margin: 0 0 1.25rem; }
 
 .choices > li { padding: 0; }
 .choices a { display: flex; flex: 1; align-items: center; gap: 1rem; padding: .8rem 1rem; color: inherit; text-decoration: none; }
