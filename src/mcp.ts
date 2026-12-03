@@ -1,5 +1,6 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { appServices, getApp, type AppDefinition } from "./apps";
 import { organizationName, publicUrl } from "./config";
@@ -8,6 +9,7 @@ import { IDENTITY_CREDENTIAL, identityCredentialId, serviceOfIdentityCredential 
 import { callApi, DEFAULT_MAX_CHARS, MAX_MAX_CHARS } from "./mcp-api";
 import { getOwned, listOwned, tunnelCredentialId, serviceIdOfTunnelCredential } from "./tunnel";
 import { getDirectory, getServices } from "./services";
+import { availableSkills, skillEntry, skillsMode, SKILLS_EXTENSION, skillUri, type Skill } from "./skills";
 import { GATEWAY_TOKEN_TTL_SECONDS, signToken } from "./tokens";
 import { vaultFor } from "./vault";
 
@@ -50,13 +52,19 @@ export function buildServer(env: Env, props: McpProps, ctx: ExecutionContext): M
   const organization = organizationName(env);
   const idp = IDP_NAMES[env.IDP_TYPE as string] ?? (env.IDP_TYPE as string);
   const gateway = { organization, idp, url: base };
+  // Skills over MCP (src/skills.ts, docs/adr/0013). Not for apps: they reach only their services.
+  const servesSkills = skillsMode(env) !== "off" && !props.app;
+  // MCP Apps (docs/adr/0012): an extension is in use only when both sides declare it, so the server
+  // declares the UI extension when a feature has a view. Skills over MCP (docs/adr/0013) likewise.
+  const extensions = {
+    ...(features(env).some((f) => f.mcpView) ? { [MCP_APP_EXTENSION]: { mimeTypes: [MCP_APP_MIME_TYPE] } } : {}),
+    ...(servesSkills ? { [SKILLS_EXTENSION]: {} } : {}),
+  };
   const server = new McpServer(
     { name: "heddleway", title: `Heddleway (${organization})`, version: "0.0.0" },
     {
       instructions: instructions(organization, idp, base),
-      // MCP Apps (docs/adr/0012): an extension is in use only when both sides declare it, so the server
-      // declares the UI extension when a feature has a view.
-      ...(features(env).some((f) => f.mcpView) ? { capabilities: { extensions: { [MCP_APP_EXTENSION]: { mimeTypes: [MCP_APP_MIME_TYPE] } } } } : {}),
+      ...(Object.keys(extensions).length > 0 ? { capabilities: { ...(servesSkills ? { resources: {} } : {}), extensions } } : {}),
     },
   );
   const vault = vaultFor(env, props.userId);
@@ -308,6 +316,8 @@ export function buildServer(env: Env, props: McpProps, ctx: ExecutionContext): M
     );
   }
 
+  if (servesSkills) serveSkills(server, env, props.userId);
+
   return server;
 }
 
@@ -336,6 +346,96 @@ async function logCall(request: Request, props: McpProps): Promise<void> {
       }),
     );
   }
+}
+
+const SkillsListRequestSchema = z.object({
+  method: z.literal("skills/list"),
+  params: z.object({ cursor: z.string().optional() }).passthrough().optional(),
+});
+const SkillsGetRequestSchema = z.object({
+  method: z.literal("skills/get"),
+  params: z.object({ uri: z.string() }).passthrough(),
+});
+
+// skills/list and skills/get (the extension's own methods), and each skill's files as resources.
+// The skills are listed in full on one page.
+function serveSkills(server: McpServer, env: Env, userId: string): void {
+  const low = server.server;
+  let loaded: Promise<Skill[]> | undefined;
+  const skills = () => (loaded ??= availableSkills(env, userId));
+  const find = async (uri: string) => {
+    for (const skill of await skills()) {
+      const file = skill.files.find((f) => skillUri(skill, f.path) === uri);
+      if (file) return { skill, file };
+    }
+    return null;
+  };
+  low.setRequestHandler(SkillsListRequestSchema, async () => ({ skills: (await skills()).map(skillEntry) }));
+  low.setRequestHandler(SkillsGetRequestSchema, async ({ params }) => {
+    const found = await find(params.uri);
+    if (!found || found.file.path !== "SKILL.md") throw new McpError(ErrorCode.InvalidParams, `not a skill of this server: ${params.uri}`);
+    return { skill: skillEntry(found.skill) };
+  });
+  // Each skill's files as resources, through McpServer so that they sit beside the views' ui://
+  // resources (docs/adr/0012). Only each skill's SKILL.md is listed; the other files are read by URI.
+  server.registerResource(
+    "skills",
+    new ResourceTemplate("skill://{+path}", {
+      list: async () => ({
+        resources: (await skills()).map((s) => ({
+          uri: skillUri(s),
+          name: s.name,
+          description: s.frontmatter.description as string,
+          mimeType: "text/markdown",
+          size: s.files.find((f) => f.path === "SKILL.md")!.bytes.length,
+        })),
+      }),
+    }),
+    { title: "Skills" },
+    async (uri) => {
+      const found = await find(uri.href);
+      if (!found) throw new McpError(ErrorCode.InvalidParams, `unknown resource: ${uri.href}`);
+      const { file } = found;
+      const mimeType = mimeTypeOf(file.path);
+      let text: string | null = null;
+      try {
+        text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(file.bytes);
+      } catch {
+        // Not UTF-8: sent as a blob.
+      }
+      return {
+        contents: [
+          text !== null
+            ? { uri: uri.href, mimeType, text }
+            : { uri: uri.href, mimeType, blob: btoa(Array.from(file.bytes, (b) => String.fromCharCode(b)).join("")) },
+        ],
+      };
+    },
+  );
+}
+
+const MIME_TYPES: Record<string, string> = {
+  md: "text/markdown",
+  py: "text/x-python",
+  sh: "text/x-shellscript",
+  js: "text/javascript",
+  mjs: "text/javascript",
+  ts: "text/plain",
+  json: "application/json",
+  txt: "text/plain",
+  csv: "text/csv",
+  html: "text/html",
+  yaml: "text/yaml",
+  yml: "text/yaml",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  pdf: "application/pdf",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
+
+function mimeTypeOf(path: string): string {
+  return MIME_TYPES[path.split(".").pop()!.toLowerCase()] ?? "application/octet-stream";
 }
 
 export const mcpHandler: ExportedHandler<Env> = {

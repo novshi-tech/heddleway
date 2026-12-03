@@ -1,9 +1,11 @@
 import { organizationName, publicUrl } from "../config";
 import { listPlugins, PLUGIN_NAME, pluginZip, type Plugin } from "../plugins";
+import { builtinSkillsOn, skillsMode } from "../skills";
+import { vaultFor } from "../vault";
 import { masthead } from "./connections";
 import { html, type Html } from "./html";
 import { page } from "./layout";
-import { redirect, session } from "./session";
+import { redirect, sameOrigin, session } from "./session";
 
 export const SETUP_PATH = "/setup";
 
@@ -38,6 +40,38 @@ function claudeCode(plugins: Plugin[]): Html | false {
 <pre><code>${lines.join("\n")}</code></pre>`;
 }
 
+export const SKILLS_SETTING_PATH = "/setup/skills";
+
+// Skills over MCP (src/skills.ts, docs/adr/0013): what the connector brings with it, and the
+// user's switch for the built-in skills, which every gateway would otherwise serve again.
+function connectorSkills(env: Env, builtinOn: boolean, saved: boolean): Html | false {
+  const mode = skillsMode(env);
+  if (mode === "off") return false;
+  const uploaded = html`<p>このゲートウェイのコネクタは、管理者が追加したプラグインのスキルを一緒に届けます(Claude がコネクタのスキルに対応しているとき。Team / Enterprise では組織の Owner が有効にします)。コネクタでスキルが届いていれば、同じプラグインの zip は入れなくて済みます。</p>`;
+  if (mode === "uploaded") return uploaded;
+  return html`${uploaded}
+<form method="post" action="${SKILLS_SETTING_PATH}" class="card">
+<p class="row-title">共通スキル(heddleway・gmail・freee など)</p>
+<p class="hint">共通スキルは、どの組織のゲートウェイからも同じものが届きます。いくつかの組織のゲートウェイをつないでいるときは、1 つのゲートウェイで届け、ほかのゲートウェイでは止めると、スキルが 1 組にそろいます。共通スキルをプラグインで入れているときも、ここで止めます。</p>
+<p>${builtinOn ? "このゲートウェイから届けています。" : "このゲートウェイからは届けていません。"}</p>
+<input type="hidden" name="builtin" value="${builtinOn ? "off" : "on"}">
+<div class="actions"><button class="${builtinOn ? "quiet" : ""}">${builtinOn ? "このゲートウェイでは止める" : "このゲートウェイから届ける"}</button></div>
+${saved && html`<p class="hint">保存しました。Claude の新しい会話から反映されます。</p>`}
+</form>`;
+}
+
+export async function saveSkillsSetting(request: Request, env: Env): Promise<Response> {
+  if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
+  const user = await session(request, env);
+  if (!user) return redirect("/login");
+  if (skillsMode(env) !== "all") return new Response("not found", { status: 404 });
+  const value = String((await request.formData()).get("builtin") ?? "");
+  if (value !== "on" && value !== "off") return new Response("bad request", { status: 400 });
+  await vaultFor(env, user.sub).setPreference("skills:builtin", value === "on");
+  console.log(JSON.stringify({ type: "builtin_skills", user: user.sub, on: value === "on" }));
+  return redirect(`${SETUP_PATH}?skills=saved#skills`);
+}
+
 export async function setup(request: Request, env: Env): Promise<Response> {
   const user = await session(request, env);
   if (!user) return redirect("/login");
@@ -45,6 +79,11 @@ export async function setup(request: Request, env: Env): Promise<Response> {
   const url = `${publicUrl(env)}/mcp`;
   const host = new URL(publicUrl(env)).host;
   const plugins = await listPlugins(env);
+  const skills = connectorSkills(
+    env,
+    skillsMode(env) === "all" && (await builtinSkillsOn(env, user.sub)),
+    new URL(request.url).searchParams.get("skills") === "saved",
+  );
   return page(
     "Claude につなぐ",
     html`${masthead(env, user)}
@@ -66,7 +105,8 @@ ${copyField("connector-name", "コネクタの名前(おすすめ)", `${organiza
 <p class="hint">Claude のコード実行のネットワーク設定で、接続先のドメインを絞っているときは <code>${host}</code> を許可するドメインに足します(Team / Enterprise では組織の管理者が設定します)。スクリプトがこのドメインの REST を呼ぶためです。</p>
 </div>
 
-<h2>2. スキル(プラグイン)を入れる</h2>
+<h2 id="skills">2. スキル(プラグイン)を入れる</h2>
+${skills}
 <p>Claude アプリ(Cowork など)では、zip をダウンロードして、Customize &gt; Plugins の「Upload plugin」で追加します。まず <code>heddleway</code> を入れ、使うサービスのプラグインを足します。新しい版が出たら、ダウンロードし直して同じようにアップロードします。前の名前のプラグイン(<code>api-gateway</code>、<code>api-gateway-*</code>)を入れていたら、先にアンインストールします。Team / Enterprise では、Owner が組織の設定でまとめて配ることもできます。</p>
 ${plugins.length > 0
   ? html`<ul class="list">${plugins.map(pluginRow)}</ul>`

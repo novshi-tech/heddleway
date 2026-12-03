@@ -86,15 +86,16 @@ export async function readManifest(zip: Uint8Array): Promise<PluginManifest | st
   return { name: m.name, version: m.version.trim(), description: typeof m.description === "string" ? m.description : "", dependencies };
 }
 
-interface ZipEntry {
+export interface ZipEntry {
   name: string;
   method: number;
   compressedSize: number;
   localOffset: number;
 }
 
-// Reads the central directory: just enough of the zip format to find one small file.
-function zipEntries(zip: Uint8Array): ZipEntry[] {
+// Reads the central directory: just enough of the zip format for the zips plugins come in
+// (the manifest here, the skills' files in src/skills.ts).
+export function zipEntries(zip: Uint8Array): ZipEntry[] {
   const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
   let eocd = -1;
   for (let i = zip.length - 22; i >= Math.max(0, zip.length - 22 - 0xffff); i--) {
@@ -124,7 +125,7 @@ function zipEntries(zip: Uint8Array): ZipEntry[] {
   return entries;
 }
 
-async function inflate(zip: Uint8Array, entry: ZipEntry): Promise<Uint8Array> {
+export async function inflate(zip: Uint8Array, entry: ZipEntry): Promise<Uint8Array> {
   const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
   const at = entry.localOffset;
   if (view.getUint32(at, true) !== 0x04034b50) throw new Error("bad local header");

@@ -144,6 +144,7 @@ Claude のようなエージェント(スタンド)のほかに、決まった�
 - zip: `npm run plugin:zip` で `dist/<プラグイン>-<version>.zip` をプラグインごとに作り、Plugins の Upload plugin で追加します。更新するときは `plugin.json` と `.claude-plugin/marketplace.json` の `version` を上げて作り直し、同じ名前でアップロードし直します。Cowork で GitHub のマーケットプレイスの同期がうまくいかないときは、zip を使ってください。
 
 - ゲートウェイの Web 画面: 「Claude につなぐ」(`/setup`)に、このリポジトリのプラグインの zip が並び、サインインした人がダウンロードできます。`npm run deploy` が `tools/build-plugin-zip.py --bundle` で zip を `dist/plugins.js` に書き出し、Worker 本体に同梱してデプロイするので、いつもそのゲートウェイの版のものです。ほかのプラグイン(自社のサービスのスキルなど)は、管理者が「プラグインの配布」(`/admin/plugins`)で zip を追加すると、同じ画面に並びます([docs/deploy.md](docs/deploy.md) の「管理画面から接続先を足す」)。
+- コネクタ(Skills over MCP): デプロイの設定 `MCP_SKILLS` を `uploaded` か `all` にすると、プラグインのスキルがコネクタと一緒に届きます。いくつかの組織のゲートウェイをつなぐ人は、「Claude につなぐ」の「共通スキル」で、組み込みのスキルを届けるゲートウェイを 1 つにそろえます([docs/adr/0013](docs/adr/0013-skills-over-mcp.md))。
 
 スキルのスクリプトが使う共通のファイル(`gwlib.py`、`gw_request.py`、`google_paging.py`)の原本は `lib/plugin/` にあります。Claude Code はプラグインごとに別の場所にインストールし、Cowork はスキルのディレクトリを `<プラグイン>:<スキル>` と名付けるので、スキルからほかのスキルのファイルには届きません。そのため、各スキルの `scripts/` にコピーを置いています。原本を変えたら `npm run plugin:sync` でコピーを更新します(テストがずれを検出します)。
 
