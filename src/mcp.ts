@@ -294,7 +294,9 @@ export function buildServer(env: Env, props: McpProps, ctx: ExecutionContext): M
           "Hosts that support MCP Apps show it as a view where the user decides; elsewhere the JSON comes back as text.",
         inputSchema: {},
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-        _meta: { ui: { resourceUri } },
+        // The nested key is the current form; hosts such as Claude still read the flat legacy key, so both are
+        // sent, as the MCP Apps SDK's registerAppTool does.
+        _meta: { ui: { resourceUri }, "ui/resourceUri": resourceUri },
       },
       async () => runCall("GET", { credential_id: identityCredentialId(f.name), path: view.path }),
     );
@@ -303,9 +305,37 @@ export function buildServer(env: Env, props: McpProps, ctx: ExecutionContext): M
   return server;
 }
 
+// One line per JSON-RPC message (method, tool or resource, client), to see what a host asks for, for example
+// whether it reads a view's ui:// resource (docs/adr/0012). Never the arguments.
+async function logCall(request: Request, props: McpProps): Promise<void> {
+  if (request.method !== "POST") return;
+  let body: unknown;
+  try {
+    body = await request.clone().json();
+  } catch {
+    return;
+  }
+  for (const m of Array.isArray(body) ? body : [body]) {
+    if (!m || typeof m !== "object" || typeof (m as { method?: unknown }).method !== "string") continue;
+    const { method, params } = m as { method: string; params?: { name?: unknown; uri?: unknown; clientInfo?: { name?: unknown }; capabilities?: { extensions?: object } } };
+    console.log(
+      JSON.stringify({
+        type: "mcp_call",
+        method,
+        ...(typeof params?.name === "string" ? { name: params.name } : {}),
+        ...(typeof params?.uri === "string" ? { uri: params.uri } : {}),
+        ...(method === "initialize" ? { client: params?.clientInfo?.name, extensions: Object.keys(params?.capabilities?.extensions ?? {}) } : {}),
+        user: props.userId,
+        ...(props.app ? { app: props.app } : {}),
+      }),
+    );
+  }
+}
+
 export const mcpHandler: ExportedHandler<Env> = {
   async fetch(request, env, ctx) {
     const props = (ctx as ExecutionContext & { props: McpProps }).props;
+    await logCall(request, props);
     const server = buildServer(env, props, ctx);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
