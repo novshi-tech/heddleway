@@ -232,7 +232,7 @@ describe("The topic index on", () => {
     const { tools } = await client.listTools();
     const tool = tools.find((t) => t.name === "topic_index_suggestions");
     const uri = "ui://heddleway/topic-index/topic_index_suggestions";
-    expect(tool?._meta).toEqual({ ui: { resourceUri: uri } });
+    expect(tool?._meta).toEqual({ ui: { resourceUri: uri }, "ui/resourceUri": uri });
     expect(tool?.annotations).toMatchObject({ readOnlyHint: true });
     expect(tool?.description).toContain(`"Acme"`);
     const read = await client.readResource({ uri });
