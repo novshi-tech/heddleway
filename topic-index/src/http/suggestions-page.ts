@@ -67,16 +67,16 @@ export function renderSuggestions(input: SuggestionsPageInput): { title: string;
     const rows = input.open
       .map(
         (s) =>
-          `<li class="suggestion"><label class="row-main"><input type="checkbox" name="item" value="${esc(itemValue(s))}"> <span class="row-title">${esc(actionLabel(s, titleOf))}</span></label>` +
+          `<li class="suggestion"><div class="row-main"><label class="row-title check-title"><input type="checkbox" name="item" value="${esc(itemValue(s))}"><span>${esc(actionLabel(s, titleOf))}</span></label>` +
           `<p class="row-sub">${topic(s)}</p>` +
           `<p class="row-sub">${esc(s.reason)} · ${esc(who(s))} · ${esc(formatWhen(s.at, input.now, timeZone) ?? s.at)}</p>` +
           (s.action.kind === 'agent_task' && s.action.detail ? `<details class="entry-more"><summary>中身を見る</summary><div class="entry-body">${esc(s.action.detail)}</div></details>` : '') +
-          `<div class="row-actions"><button name="one" value="${esc(`accepted|${itemValue(s)}`)}">承認</button><button class="quiet" name="one" value="${esc(`declined|${itemValue(s)}`)}">却下</button></div></li>`,
+          `</div><div class="row-actions"><button name="one" value="${esc(`accepted|${itemValue(s)}`)}">承認</button><button class="quiet" name="one" value="${esc(`declined|${itemValue(s)}`)}">却下</button></div></li>`,
       )
       .join('\n');
     parts.push(
       `<form method="post" action="${esc(`${input.base}/suggestions`)}"><ul class="list">${rows}</ul>` +
-        `<p class="row-actions"><button name="decision" value="accepted">選んだものを承認</button><button class="quiet" name="decision" value="declined">選んだものを却下</button></p></form>`,
+        `<div class="row-actions bulk-actions"><button name="decision" value="accepted">選んだものを承認</button><button class="quiet" name="decision" value="declined">選んだものを却下</button></div></form>`,
     );
   } else {
     parts.push('<p class="sec-empty">決めていない提案はありません。</p>');
