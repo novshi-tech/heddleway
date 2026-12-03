@@ -16,6 +16,16 @@ import { awaitingNamesOf } from './turn';
 //     → 構造で決まり、AI の判断が要らなければ（観測された送信）イベントまで作る
 //     → そうでなければ IngestRequest をシェルの Decider へ → finalizeIngest
 
+/** 宛先の表示名を、宛先にあるアドレスのものだけ・空でないものだけに絞る（なければ undefined） */
+function toNamesOf(inbound: Pick<InboundSignal, 'to' | 'toNames'>): { value: string; name: string }[] | undefined {
+  const values = new Set(inbound.to.map((a) => a.value));
+  const out = (inbound.toNames ?? [])
+    .filter((n) => values.has(n.value) && n.name.trim() !== '')
+    .map((n) => ({ value: n.value, name: n.name.trim().slice(0, 200) }))
+    .slice(0, 100);
+  return out.length > 0 ? out : undefined;
+}
+
 /** コネクタが正規化した 1 件のメッセージ。どのデータソースとして取得したかを必ず持つ */
 export interface InboundSignal {
   dataSourceId: string;
@@ -24,6 +34,8 @@ export interface InboundSignal {
   /** 送り主の表示名（ソースが添えていれば。0054） */
   fromName?: string;
   to: AddressRef[];
+  /** 宛先の表示名（ソースが添えていれば。0054） */
+  toNames?: { value: string; name: string }[];
   subject?: string;
   body: string;
   anchors?: Anchors;
@@ -69,6 +81,7 @@ export function prepareInbound(p: Projections, ctx: CoreContext, inbound: Inboun
     from: inbound.from,
     ...(inbound.fromName?.trim() ? { fromName: inbound.fromName.trim().slice(0, 200) } : {}),
     to: inbound.to,
+    ...(toNamesOf(inbound) ? { toNames: toNamesOf(inbound) } : {}),
     subject: inbound.subject,
     body: inbound.body,
     anchors: inbound.anchors ?? {},

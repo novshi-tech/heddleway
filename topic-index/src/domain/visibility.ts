@@ -332,7 +332,7 @@ function movedSince(viewer: Viewer, p: Projections, t: Thread, since: string): b
 
 export type SignalView = { direction: 'inbound' | 'outbound' } & Pick<
   SignalRecord,
-  'signalId' | 'channel' | 'from' | 'fromName' | 'to' | 'subject' | 'body' | 'attachments' | 'anchors' | 'at' | 'threadedBy' | 'recorded'
+  'signalId' | 'channel' | 'from' | 'fromName' | 'to' | 'toNames' | 'subject' | 'body' | 'attachments' | 'anchors' | 'at' | 'threadedBy' | 'recorded'
 >;
 
 function signalView(dir: Directory, s: SignalRecord): SignalView {
@@ -343,6 +343,7 @@ function signalView(dir: Directory, s: SignalRecord): SignalView {
     from: s.from,
     ...(s.fromName ? { fromName: s.fromName } : {}),
     to: s.to,
+    ...(s.toNames ? { toNames: s.toNames } : {}),
     subject: s.subject,
     body: s.body,
     attachments: s.attachments,

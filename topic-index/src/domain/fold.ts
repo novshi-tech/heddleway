@@ -222,6 +222,7 @@ function addSignal(s: Projections, e: DomainEvent, p: NewSignal, c: Changes): vo
     from: p.from,
     ...(p.fromName ? { fromName: p.fromName } : {}),
     to: p.to,
+    ...(p.toNames ? { toNames: p.toNames } : {}),
     subject: p.subject,
     body: p.body,
     anchors: p.anchors,
