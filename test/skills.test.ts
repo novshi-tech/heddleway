@@ -1,5 +1,5 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { createExecutionContext, env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -124,24 +124,23 @@ describe("skills over MCP", () => {
     await registryFor(env).removePlugin(name);
   });
 
-  it("answers server/discover with its capabilities, the skills extension among them", async () => {
+  it("serves a client on the 2026-07-28 revision over HTTP, and its skills pass the SDK's verification", async () => {
     const ctx = Object.assign(createExecutionContext(), { props: { userId: unique("user"), name: "u" } });
-    const res = await mcpHandler.fetch!(
-      new Request(`${BASE}/mcp`, {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: "d1", method: "server/discover", params: {} }),
-      }) as never,
-      withMode("all"),
-      ctx,
-    );
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { id: string; result: { supportedVersions: string[]; capabilities: { extensions: object; resources: object; tools: object } } };
-    expect(body.id).toBe("d1");
-    expect(body.result.supportedVersions).toContain("2025-06-18");
-    expect(body.result.capabilities.extensions).toEqual({ "io.modelcontextprotocol/skills": {} });
-    expect(body.result.capabilities.resources).toBeDefined();
-    expect(body.result.capabilities.tools).toBeDefined();
+    const e = withMode("all");
+    const fetchMcp = (input: string | URL | Request, init?: RequestInit) => mcpHandler.fetch!(new Request(input, init) as never, e, ctx);
+    const client = new Client({ name: "test", version: "0" }, { versionNegotiation: { mode: "auto" } });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { fetch: fetchMcp as typeof fetch }));
+    expect(client.getNegotiatedProtocolVersion()).toBe("2026-07-28");
+    expect(client.getServerCapabilities()?.extensions).toHaveProperty(["io.modelcontextprotocol/skills"]);
+    const skills = new SkillsClient(client);
+    expect(skills.supported).toBe(true);
+    const { skills: entries } = await skills.list();
+    const gmail = entries.find((s) => s.uri === "skill://heddleway-google/gmail/SKILL.md")!;
+    // Checks the size, the digest and that the frontmatter equals the entry's.
+    const file = await skills.read(gmail);
+    expect(file.body).toContain("Gmail");
+    for (const r of gmail.resources as { uri: string }[]) await skills.read(gmail, r.uri);
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain("api_get");
   });
 
   it("serves no skills to an app's grant", async () => {
