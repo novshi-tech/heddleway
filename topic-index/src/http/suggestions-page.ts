@@ -12,7 +12,7 @@ export interface SuggestionsPageInput {
   accepted: SuggestionItem[];
   /** リストの名前（dataSourceId → 名前） */
   listNames: Record<string, string>;
-  /** エージェントを開く URL の形（{prompt} に頼む文面が入る。ゲートウェイの設定。なければ文面だけ出す） */
+  /** エージェントを開く URL の形（{prompt} に頼む文面が入る。ゲートウェイの設定。なければボタンを出さない） */
   agentLaunchUrl?: string;
   /** 直前の操作の結果（画面の上に一言出す） */
   notice?: string | null;
@@ -63,7 +63,7 @@ export function renderSuggestions(input: SuggestionsPageInput): { title: string;
     '<p class="now-sub">承認すると、あなたの操作として索引に入ります。エージェントの作業は、承認したあとエージェントが実行します。</p>',
   ];
   if (input.notice) parts.push(`<p class="notice" role="status">${esc(input.notice)}</p>`);
-  // 承認したエージェントの作業は上に出す。決めると画面を出し直して上に戻るので、実行を頼むボタンがいつも最初に見える
+  // 承認したエージェントの作業は上に出す。決めると画面を出し直して上に戻るので、実行のボタンがいつも最初に見える
   if (input.accepted.length > 0) {
     const launch = input.agentLaunchUrl ? input.agentLaunchUrl.replace('{prompt}', encodeURIComponent(RUN_ACCEPTED_PROMPT)) : null;
     parts.push(
@@ -71,8 +71,7 @@ export function renderSuggestions(input: SuggestionsPageInput): { title: string;
       `<ul class="list">${input.accepted
         .map((s) => `<li><div class="row-main"><p class="row-title">${esc(actionLabel(s, titleOf))}</p><p class="row-sub">${topic(s)}</p></div></li>`)
         .join('\n')}</ul>`,
-      launch ? `<p><a class="button" href="${esc(launch)}" rel="noopener noreferrer" target="_blank">エージェントに実行を頼む</a></p>` : '',
-      `<p class="hint">エージェントに次のように頼むと実行します。</p><p><textarea readonly rows="2">${esc(RUN_ACCEPTED_PROMPT)}</textarea></p>`,
+      launch ? `<p><a class="button" href="${esc(launch)}" rel="noopener noreferrer" target="_blank">エージェントで実行</a></p>` : '',
       input.open.length > 0 ? `<h2>決めていない提案 <span class="count">${input.open.length}</span></h2>` : '',
     );
   }

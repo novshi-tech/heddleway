@@ -75,7 +75,7 @@ describe('提案の画面（0056）', () => {
     expect((await service.listSuggestions('u_alice', 'done'))[0]).toMatchObject({ result: '送った' });
   });
 
-  it('H3 行ごとの承認・却下と、選んでまとめての両方を出す。エージェントの作業は中身を畳み、承認済みには頼む文面と（設定があれば）エージェントを開くリンク', () => {
+  it('H3 行ごとの承認・却下と、選んでまとめての両方を出す。エージェントの作業は中身を畳み、承認済みには（設定があれば）エージェントで実行するリンク', () => {
     const base = { suggestionId: 'sug_1', threadId: 'th_1', threadTitle: '雨漏り<b>', dataSourceId: 'ds_support', forUserId: 'u_alice', reason: '済み', author: { kind: 'agent' as const, name: 'Claude' }, actorUserId: 'u_alice', at: NOW };
     const html = renderSuggestions({
       base: '/f',
@@ -97,12 +97,14 @@ describe('提案の画面（0056）', () => {
     expect(html).toContain(`href="https://claude.ai/new?q=${encodeURIComponent(RUN_ACCEPTED_PROMPT)}"`);
     expect(html).toContain('エージェントの作業: To Do を完了にする');
     // 実行を頼むボタンは決めていない提案より上に、まとめての操作は画面の下に留める（決めたあとボタンを探さなくていい）
-    expect(html.indexOf('エージェントに実行を頼む')).toBeLessThan(html.indexOf('<form method="post"'));
+    expect(html.indexOf('エージェントで実行')).toBeLessThan(html.indexOf('<form method="post"'));
     expect(html).toContain('<div class="row-actions bulk-actions bulk-sticky">');
-    // 設定がなければ、頼む文面だけ
+    expect(html).not.toContain('<textarea');
+    // 設定がなければボタンを出さない（承認した作業の一覧だけ）
     const plain = renderSuggestions({ base: '/f', open: [], accepted: [{ ...base, action: { kind: 'agent_task', summary: 'x' }, status: 'accepted' }], listNames: {}, now: NOW }).body;
-    expect(plain).not.toContain('エージェントに実行を頼む');
-    expect(plain).toContain(RUN_ACCEPTED_PROMPT);
+    expect(plain).not.toContain('エージェントで実行');
+    expect(plain).not.toContain(RUN_ACCEPTED_PROMPT);
+    expect(plain).toContain('エージェントの作業: x');
     expect(parseItemValue('th_1|sug_1')).toEqual({ threadId: 'th_1', suggestionId: 'sug_1' });
     expect(parseItemValue('th_1|sug_1|x')).toBeNull();
     expect(parseItemValue('<x>|y')).toBeNull();
