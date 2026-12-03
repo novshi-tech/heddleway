@@ -30,6 +30,8 @@ export interface NowInput {
   /** いまの時刻（期限切れの判定と「何分前」に使う） */
   now: string;
   timeZone?: string;
+  /** 本人宛ての決めていない提案の数（0056）。あれば上に出す */
+  suggestions?: number;
 }
 
 export const esc = (s: unknown) =>
@@ -97,7 +99,9 @@ function row(input: Pick<NowInput, 'base' | 'now'>, t: NowThread, list: PageList
   const when = formatWhen(t.lastActivityAt, input.now, timeZone);
   const status = t.source?.statusLabel && !TASK_KINDS.includes(list?.kind ?? null) ? t.source.statusLabel : null;
   const meta = [when, list?.name ?? null, status].filter((s): s is string => !!s).map(esc).join(' · ');
-  const tags = [dueBadge(t, input.now, timeZone), ...badges].filter(Boolean).join('');
+  // 同じ話題をまとめた行（0056）は、ほかにいくつあるかを添える
+  const same = t.same.length > 0 ? `<span class="badge">同じ話題 +${t.same.length}</span>` : '';
+  const tags = [dueBadge(t, input.now, timeZone), ...badges, same].filter(Boolean).join('');
   return `<li><a class="item" href="${esc(`${input.base}/threads/${encodeURIComponent(t.id)}`)}"><span class="item-title">${esc(t.title)}</span>${tags ? `<span class="item-tags">${tags}</span>` : ''}<span class="item-meta">${meta}</span></a></li>`;
 }
 
@@ -217,6 +221,7 @@ export function renderNow(input: NowInput): string {
   const more = (path: string, n: number) => `<a class="more" href="${link(path)}">${n} 件すべて見る</a>`;
 
   const parts = [tabs(input.base, 'now', `${at} 時点`)];
+  if (input.suggestions && input.suggestions > 0) parts.push(`<a class="alert" href="${link('suggestions')}">エージェントからの提案 <b>${input.suggestions}</b></a>`);
   if (overdue + today > 0) {
     const bits = [overdue > 0 ? `期限切れ <b>${overdue}</b>` : '', today > 0 ? `今日まで <b>${today}</b>` : ''].filter(Boolean).join(' · ');
     parts.push(`<a class="alert${overdue > 0 ? ' broken' : ''}" href="${link('mine')}">${bits}</a>`);
@@ -256,7 +261,7 @@ export function renderNow(input: NowInput): string {
     `<nav class="now-more">${line('awaiting', '返事待ち', s.awaiting.length, awaitingOverdue > 0 ? ` <span class="badge broken">期限切れ ${awaitingOverdue}</span>` : '')}${
       s.triage.length > 0 ? line('triage', '割当待ち', s.triage.length) : ''
     }</nav>`,
-    '<p class="hint">担当する・目を通した(アテンションを外す)などは、エージェント(Claude など)に頼みます。</p>',
+    '<p class="hint">担当する・目を通した・片付けるは、トピックを開いた画面でできます。まとめて片付けたいときは、エージェント(Claude など)に提案を頼むと、ここで承認できます。</p>',
   );
   return `<div class="now">${parts.join('\n')}</div>`;
 }
@@ -301,6 +306,8 @@ export interface PageEntry {
   kind: string;
   /** 結んだ先のトピックのものなら、その件名 */
   fromLinked: string | null;
+  /** 結んだ先が同じ話題（0056）。経過では「同じ話題」と添える */
+  fromSame?: boolean;
   signal?: { direction: 'inbound' | 'outbound'; from: string; to: string[]; subject?: string; body: string; attachments: number };
   note?: { body: string; author: string };
   /** 操作（担当・アテンションを外した・片付け・再開・件名の変更・状態の写し・期限切れ・関連づけ）の一言 */
@@ -313,13 +320,28 @@ export interface ThreadPageInput {
   list: PageList | undefined;
   assigneeNames: string[];
   counterparts: string[];
-  linked: { id: string; title: string; listName: string; myTurn: MyTurnReason[]; dismissed: boolean }[];
+  linked: { id: string; title: string; listName: string; myTurn: MyTurnReason[]; dismissed: boolean; same?: boolean }[];
   entries: PageEntry[];
   now: string;
   timeZone?: string;
   /** 元のアプリで開くリンク（Jira 以外。LINE なら受け口の会話の画面。0054・0055） */
   sourceLink?: { href: string; label: string } | null;
+  /** 画面からできる本人の操作（0056。今できるものだけ） */
+  actions?: ThreadAction[];
+  /** 直前の操作の結果 */
+  notice?: string | null;
 }
+
+/** 詳細の画面の 1 タップの操作（0056） */
+export type ThreadAction = 'claim' | 'release' | 'acknowledge' | 'dismiss' | 'reopen';
+
+export const THREAD_ACTION_LABEL: Record<ThreadAction, string> = {
+  claim: '担当する',
+  release: '担当を外れる',
+  acknowledge: '目を通した',
+  dismiss: '片付ける',
+  reopen: '再開する',
+};
 
 const BODY_SHOWN = 600;
 
@@ -351,7 +373,7 @@ export function renderThread(input: ThreadPageInput): string {
 
   const entry = (e: PageEntry) => {
     const when = esc(formatWhen(e.at, input.now, timeZone) ?? e.at);
-    const linked = e.fromLinked ? `<span class="badge">関連: ${esc(e.fromLinked)}</span>` : '';
+    const linked = e.fromLinked ? `<span class="badge">${e.fromSame ? '同じ話題' : '関連'}: ${esc(e.fromLinked)}</span>` : '';
     if (e.signal) {
       const s = e.signal;
       const dir = s.direction === 'outbound' ? '送信' : '受信';
@@ -363,23 +385,34 @@ export function renderThread(input: ThreadPageInput): string {
     return `<li class="entry op"><p class="entry-meta">${esc(e.text ?? e.kind)} · ${when}</p></li>`;
   };
 
-  const parts = [
-    `<a class="back" href="${esc(input.base)}">← 今やること</a>`,
-    `<h1>${esc(t.title)}</h1>`,
-    badges.length > 0 ? `<p class="badges">${badges.join(' ')}</p>` : '',
-    `<ul class="facts">${facts.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`,
-    link ? `<p><a class="button quiet" href="${esc(link.href)}" rel="noopener noreferrer" target="_blank">${esc(link.label)}</a></p>` : '',
-    input.linked.length > 0
-      ? `<h2>関連づけたトピック</h2>\n<ul class="list">${input.linked
+  // 同じ話題（0056）と関連は分けて出す。同じ話題は一覧でこのトピックにまとめているもの
+  const linkedSection = (heading: string, ls: ThreadPageInput['linked']) =>
+    ls.length > 0
+      ? `<h2>${heading}</h2>\n<ul class="list">${ls
           .map(
             (l) =>
               `<li><div class="row-main"><a class="row-title" href="${esc(`${input.base}/threads/${encodeURIComponent(l.id)}`)}">${esc(l.title)}</a><p class="row-sub">${esc(l.listName)}${l.dismissed ? ' · 片付け済み' : ''}</p></div><div class="row-actions">${l.myTurn.map((r) => `<span class="badge">${REASON_LABEL[r]}</span>`).join('')}</div></li>`,
           )
           .join('\n')}</ul>`
+      : '';
+
+  const parts = [
+    `<a class="back" href="${esc(input.base)}">← 今やること</a>`,
+    `<h1>${esc(t.title)}</h1>`,
+    input.notice ? `<p class="notice" role="status">${esc(input.notice)}</p>` : '',
+    badges.length > 0 ? `<p class="badges">${badges.join(' ')}</p>` : '',
+    input.actions && input.actions.length > 0
+      ? `<form method="post" action="${esc(`${input.base}/threads/${encodeURIComponent(t.id)}`)}" class="row-actions">${input.actions
+          .map((a) => `<button${a === 'dismiss' || a === 'release' ? ' class="quiet"' : ''} name="op" value="${a}">${THREAD_ACTION_LABEL[a]}</button>`)
+          .join('')}</form>`
       : '',
+    `<ul class="facts">${facts.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`,
+    link ? `<p><a class="button quiet" href="${esc(link.href)}" rel="noopener noreferrer" target="_blank">${esc(link.label)}</a></p>` : '',
+    linkedSection('同じ話題', input.linked.filter((l) => l.same)),
+    linkedSection('関連づけたトピック', input.linked.filter((l) => !l.same)),
     '<h2>経過</h2>',
     input.entries.length > 0 ? `<ol class="timeline">${[...input.entries].reverse().map(entry).join('\n')}</ol>` : '<p class="empty">まだ何もありません。</p>',
-    '<p class="hint">新しいものが上です。返信・担当・アテンションを外すなどの操作は、エージェント(Claude など)に頼んでください。</p>',
+    '<p class="hint">新しいものが上です。返信やタスクの完了などは、エージェント(Claude など)に頼んでください。</p>',
   ]
     .filter(Boolean)
     .join('\n');

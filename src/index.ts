@@ -24,7 +24,7 @@ import {
 import { deleteClient, editClient, saveClient } from "./web/admin-clients";
 import { confirmDeleteApp, deleteApp, listAppsPage, previewApp, saveApp } from "./web/admin-apps";
 import { confirmDeletePlugin, deletePlugin, listPluginsPage, uploadPlugin } from "./web/admin-plugins";
-import { consentPage, consentSubmit, disableFeature, userPage } from "./web/features";
+import { consentPage, consentSubmit, disableFeature, userPage, userPageAction } from "./web/features";
 import { confirmRevoke, revoke } from "./web/grants";
 import { adminPage as adminLocalServices, confirmRemove as confirmRemoveLocal, pairPage, pairSubmit, remove as removeLocal, settingsPage, settingsSubmit } from "./web/tunnel";
 import { login, LOGIN_CALLBACK_PATH, loginCallback, logout, renewedSessionCookie, SESSION_COOKIE } from "./web/session";
@@ -111,6 +111,8 @@ const ROUTES: Route[] = [
   ["GET", /^\/features\/([a-z0-9][a-z0-9-]*)(?:\/([A-Za-z0-9_\/-]+))?$/, (request, env, [name, sub], ctx) => userPage(request, env, name, sub ?? "", ctx)],
   ["POST", /^\/features\/([a-z0-9][a-z0-9-]*)\/consent$/, (request, env, [name]) => consentSubmit(request, env, name)],
   ["POST", /^\/features\/([a-z0-9][a-z0-9-]*)\/disable$/, (request, env, [name]) => disableFeature(request, env, name)],
+  // After consent and disable: other forms under /features/<name> are the feature's own (the topic index's 0056).
+  ["POST", /^\/features\/([a-z0-9][a-z0-9-]*)\/([A-Za-z0-9_\/-]+)$/, (request, env, [name, sub], ctx) => userPageAction(request, env, name, sub, ctx)],
 ];
 
 function route(method: string, pathname: string): { route: Route; params: string[] } | null {

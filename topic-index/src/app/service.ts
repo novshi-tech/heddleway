@@ -54,6 +54,7 @@ import {
   unlinkThreads,
   type CoreContext,
   type DraftEvent,
+  type DomainEvent,
   type Author,
   type MirrorFields,
   type InboundItem,
@@ -68,7 +69,16 @@ import {
   type MoveTarget,
   type Projections,
   type Seed,
+  type LinkKind,
+  type SuggestedAction,
+  type SuggestionDecision,
+  type Suggestion,
+  suggest,
+  resolveSuggestions,
+  completeSuggestion,
+  listSuggestions,
   type ThreadFilter,
+  type ThreadItem,
   type TimelineEntry,
   type Viewer,
 } from '../domain';
@@ -490,7 +500,10 @@ export class TopicIndexService {
     return this.getContact(userId, contactId);
   }
 
-  async listThreads(userId: string, opts: { filter?: ThreadFilter; dataSourceId?: string; since?: string; limit?: number; candidates?: boolean } = {}) {
+  async listThreads(
+    userId: string,
+    opts: { filter?: ThreadFilter; dataSourceId?: string; since?: string; limit?: number; candidates?: boolean; group?: boolean } = {},
+  ) {
     const { viewer, dir } = await this.viewer(userId);
     // 見えるリストのスレッドの行だけ。open 系の絞り込みは開いているものだけ（0047 の決定 2）
     const filter = opts.filter ?? 'open';
@@ -539,7 +552,7 @@ export class TopicIndexService {
     return { acknowledged };
   }
 
-  async linkThreads(userId: string, input: { threadId: string; otherThreadId: string; reason?: string }) {
+  async linkThreads(userId: string, input: { threadId: string; otherThreadId: string; kind?: LinkKind; reason?: string }) {
     const { viewer } = await this.viewer(userId);
     await this.run((p) => ({ events: linkThreads(p, viewer, input), result: undefined }), () => this.threadScope({ threadIds: [input.threadId, input.otherThreadId] }));
     return this.getThread(userId, input.threadId);
@@ -549,6 +562,68 @@ export class TopicIndexService {
     const { viewer } = await this.viewer(userId);
     await this.run((p) => ({ events: unlinkThreads(p, viewer, input), result: undefined }), () => this.threadScope({ threadIds: [input.threadId, input.otherThreadId] }));
     return this.getThread(userId, input.threadId);
+  }
+
+  // ---- エージェントの提案と本人の承認（0056 の決定 2・3） ----
+
+  /** 提案をまとめて作る（本人宛て）。作った（か、同じ中身ですでに開いていた）提案の ID を順に返す */
+  async suggest(userId: string, input: { items: { threadId: string; action: SuggestedAction; reason: string }[]; author?: Author }) {
+    const { viewer } = await this.viewer(userId);
+    const threadIds = [...new Set(input.items.flatMap((i) => [i.threadId, ...(i.action.kind === 'link_same' ? [i.action.otherThreadId] : [])]))];
+    const ids = await this.run((p, ctx) => {
+      // 同じ書き込みの中で作った提案は投影に効いていないので、前の提案を畳んでから次を確かめる
+      let state = p;
+      const events: DraftEvent[] = [];
+      const ids: string[] = [];
+      let seq = p.lastSeq;
+      for (const item of input.items) {
+        const r = suggest(state, viewer, ctx.dir, ctx, { ...item, author: input.author });
+        if (r.events.length > 0) {
+          events.push(...r.events);
+          state = foldChanges(r.events.map((e) => ({ ...e, seq: ++seq, at: ctx.now }) as DomainEvent), state).projections;
+        }
+        ids.push(r.suggestionId!);
+      }
+      return { events, result: ids };
+    }, () => this.threadScope({ threadIds }));
+    return { suggestionIds: ids };
+  }
+
+  /** 本人宛ての提案の一覧（0056 の決定 3） */
+  async listSuggestions(userId: string, status: Suggestion['status'] = 'open') {
+    const { viewer } = await this.viewer(userId);
+    if (viewer.dataSourceIds.length === 0) return [];
+    const store = this.deps.repo.projections;
+    // 承認済みの作業は、トピックが閉じた（片付けた・ソースで完了した）後でも実行するので、閉じたものも読む
+    const req = { dataSourceIds: viewer.dataSourceIds, openOnly: status === 'open', candidates: false };
+    const { p } = await this.scoped(store.listScope ? () => store.listScope!(req) : null);
+    return listSuggestions(viewer, p, status);
+  }
+
+  /** 提案をまとめて決める（承認・却下）。承認した索引の操作は本人の操作として入る */
+  async resolveSuggestions(userId: string, input: { items: { threadId: string; suggestionId: string }[]; decision: SuggestionDecision }) {
+    const { viewer } = await this.viewer(userId);
+    const outcomes = await this.run((p, ctx) => {
+      const r = resolveSuggestions(p, viewer, ctx.dir, input);
+      return { events: r.events, result: r.outcomes };
+    }, async () => {
+      // link_same の相手のスレッドも要るので、詳細の範囲（結んだ先つき）で読む
+      const scope = await this.threadScope({ threadIds: [...new Set(input.items.map((i) => i.threadId))], links: true });
+      const extra = new Set<string>();
+      for (const i of input.items) {
+        const s = scope.p.threads[i.threadId]?.suggestions?.find((x) => x.suggestionId === i.suggestionId);
+        if (s?.action.kind === 'link_same' && !scope.p.threads[s.action.otherThreadId]) extra.add(s.action.otherThreadId);
+      }
+      return extra.size === 0 ? scope : this.threadScope({ threadIds: [...new Set([...input.items.map((i) => i.threadId), ...extra])], links: true });
+    });
+    return { outcomes };
+  }
+
+  /** エージェントの作業を実行したら閉じる */
+  async completeSuggestion(userId: string, input: { threadId: string; suggestionId: string; result?: string }) {
+    const { viewer } = await this.viewer(userId);
+    await this.run((p) => ({ events: completeSuggestion(p, viewer, input), result: undefined }), () => this.threadScope({ threadIds: [input.threadId] }));
+    return { ok: true };
   }
 
   /** 送信の記録。スタンドがゲートウェイ経由で送った直後に呼ぶ。返すのは送ったシグナルの入ったスレッド */
@@ -640,7 +715,8 @@ export class TopicIndexService {
   }
 
   /** 本人の「参加中のリスト」の画面の材料（0048）。見えるリストと、その開いているトピック。User を作らない（画面を開いただけでは名乗らない） */
-  async myLists(userId: string) {
+  /** group: 同じ話題のトピックを 1 行にまとめる（今やることの画面。参加中のリストはリストごとに数えるのでまとめない。0056） */
+  async myLists(userId: string, opts: { group?: boolean } = {}) {
     const { viewer, dir } = await this.viewer(userId);
     // 呼び方のない人の Contact は、名前がアドレスそのまま（Teams の ID など）で作られている（people.ts）。画面には出さず、名前なしにする
     const displayName = (r: { userId: string; contactId: string | null }) => {
@@ -655,8 +731,17 @@ export class TopicIndexService {
       return { ...l, readers: l.readers.map((r) => ({ ...r, name: displayName(r) })), shared: ds?.kind === 'service' && !!ds.shared };
     });
     // 画面は結び候補を出さないので、キーの索引を読まない（0052）
-    const threads = lists.length > 0 ? await this.listThreads(userId, { filter: 'open', candidates: false }) : [];
-    return { name: dir.user(userId)?.name ?? '', lists, threads };
+    let threads: ThreadItem[] = [];
+    let suggestions = 0;
+    if (lists.length > 0) {
+      // 一覧と提案の数は同じ範囲（開いているトピック）から作る（0056）
+      const store = this.deps.repo.projections;
+      const req = { dataSourceIds: viewer.dataSourceIds, openOnly: true, candidates: false };
+      const { p } = await this.scoped(store.listScope ? () => store.listScope!(req) : null);
+      threads = listThreads(dir, viewer, p, { filter: 'open', group: opts.group });
+      suggestions = listSuggestions(viewer, p, 'open').length;
+    }
+    return { name: dir.user(userId)?.name ?? '', lists, threads, suggestions };
   }
 
   /**
@@ -685,8 +770,9 @@ export class TopicIndexService {
       : [];
     const counterparts = [...t.counterpartContactIds.map((id) => contactName(dir, id)).filter((n) => n !== ''), ...t.counterpartAddresses.map((a) => hintOf(a) ?? a.value)];
     const titleOf = (id: string) => (id === t.id ? null : (view.linked.find((l) => l.threadId === id)?.title ?? null));
+    const sameIds = new Set(view.linked.filter((l) => l.kind === 'same').map((l) => l.threadId));
     const entries = view.timeline.map((e) => {
-      const base = { at: e.at, kind: e.kind, fromLinked: titleOf(e.threadId) };
+      const base = { at: e.at, kind: e.kind, fromLinked: titleOf(e.threadId), fromSame: sameIds.has(e.threadId) };
       if (e.signal) {
         const s = e.signal;
         return {
@@ -698,14 +784,47 @@ export class TopicIndexService {
       return { ...base, text: entryText(e, userName, (id) => titleOf(id) ?? p.threads[id]?.title ?? null) };
     });
     const dsName = (id: string) => dir.dataSource(id)?.name ?? id;
-    const linked = view.linked.map((l) => ({ id: l.threadId, title: l.title, listName: dsName(l.dataSourceId), myTurn: l.myTurn, dismissed: l.dismissed }));
+    const linked = view.linked.map((l) => ({ id: l.threadId, title: l.title, listName: dsName(l.dataSourceId), myTurn: l.myTurn, dismissed: l.dismissed, same: l.kind === 'same' }));
     const ds = dir.dataSource(t.dataSourceId);
     // LINE のトピックは、受け口の会話の画面へのリンクに使う会話（0049 の conversationId。ADR 0055）
     const lineConversation =
       ds?.kind === 'service' && ds.connector?.kind === 'line'
         ? (view.timeline.find((e) => e.threadId === t.id && e.signal?.anchors.conversationId)?.signal?.anchors.conversationId ?? null)
         : null;
-    return { view, shared: ds?.kind === 'service' && !!ds.shared, assigneeNames, counterparts, linked, entries, lineConversation };
+    // 画面からできる本人の操作（0056）。コアの操作を試して、今できる（入るイベントがある）ものだけ出す
+    const actions = (['claim', 'release', 'acknowledge', 'dismiss', 'reopen'] as const).filter((op) => {
+      try {
+        return threadOpEvents(p, viewer, dir, threadId, op).length > 0;
+      } catch (err) {
+        if (err instanceof DomainError) return false;
+        throw err;
+      }
+    });
+    return { view, shared: ds?.kind === 'service' && !!ds.shared, assigneeNames, counterparts, linked, entries, lineConversation, actions };
+  }
+
+  /** 詳細の画面の 1 タップの操作（0056）。本人の操作として入れる。何もしなかったら false */
+  async threadAction(userId: string, threadId: string, op: ThreadOp): Promise<boolean> {
+    const { viewer } = await this.viewer(userId);
+    return this.run((p, ctx) => {
+      const events = threadOpEvents(p, viewer, ctx.dir, threadId, op);
+      return { events, result: events.length > 0 };
+    }, () => this.threadScope({ threadIds: [threadId] }));
+  }
+
+  /** 提案の画面の材料（0056 の決定 3）。決めていない提案と、承認済みで未実行のエージェントの作業 */
+  async suggestionsPage(userId: string) {
+    const { viewer, dir } = await this.viewer(userId);
+    if (viewer.dataSourceIds.length === 0) return { open: [], accepted: [], listNames: {} };
+    const store = this.deps.repo.projections;
+    // 承認済みの作業は閉じたトピックのものも出す（listSuggestions と同じ）
+    const req = { dataSourceIds: viewer.dataSourceIds, openOnly: false, candidates: false };
+    const { p } = await this.scoped(store.listScope ? () => store.listScope!(req) : null);
+    const open = listSuggestions(viewer, p, 'open');
+    const accepted = listSuggestions(viewer, p, 'accepted').filter((s) => s.action.kind === 'agent_task');
+    const listNames: Record<string, string> = {};
+    for (const s of [...open, ...accepted]) listNames[s.dataSourceId] = dir.dataSource(s.dataSourceId)?.name ?? s.dataSourceId;
+    return { open, accepted, listNames };
   }
 
   async getList(userId: string, listId: string) {
@@ -745,6 +864,7 @@ function entryText(e: TimelineEntry, userName: (id: string | null | undefined) =
     case 'linked':
     case 'unlinked': {
       const other = e.otherThreadId ? threadTitle(e.otherThreadId) : null;
+      if (e.kind === 'linked' && e.linkKind === 'same') return `${by}${other ? `「${other}」を` : 'トピックを'}同じ話題にした`;
       return `${by}${other ? `「${other}」を` : 'トピックを'}${e.kind === 'linked' ? '関連づけた' : '関連づけから外した'}`;
     }
     case 'mirrored': {
@@ -762,5 +882,27 @@ function entryText(e: TimelineEntry, userName: (id: string | null | undefined) =
       return '返事の期限を過ぎた';
     default:
       return e.kind;
+  }
+}
+
+/** 詳細の画面の 1 タップの操作（0056） */
+export type ThreadOp = 'claim' | 'release' | 'acknowledge' | 'dismiss' | 'reopen';
+
+/** 1 タップの操作をコアの操作に読み替える。片付けの理由は画面から片付けたこと */
+function threadOpEvents(p: Projections, viewer: Viewer, dir: Directory, threadId: string, op: ThreadOp): DraftEvent[] {
+  switch (op) {
+    case 'claim':
+      return claimThread(p, viewer, dir, { threadId, userId: viewer.userId });
+    case 'release': {
+      const t = p.threads[threadId];
+      if (!t || t.ownerUserId !== viewer.userId) return [];
+      return claimThread(p, viewer, dir, { threadId, userId: null });
+    }
+    case 'acknowledge':
+      return acknowledgeAttention(p, viewer, dir, { threadId });
+    case 'dismiss':
+      return dismissThread(p, viewer, dir, { threadId, reason: '画面から片付けた' });
+    case 'reopen':
+      return reopenThread(p, viewer, dir, { threadId });
   }
 }

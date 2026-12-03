@@ -223,6 +223,47 @@ describe("The topic index on", () => {
     expect(got).toMatchObject({ status: 200, service: "topic-index" });
   });
 
+  it("offers the suggestions as an MCP Apps view: one read-only tool linked to a ui:// resource, reading GET /suggestions (docs/adr/0012, the topic index's 0056)", async () => {
+    const server = buildServer(on, { userId: bob, name: bob }, createExecutionContext());
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const client = new Client({ name: "test", version: "0" });
+    await client.connect(clientTransport);
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === "topic_index_suggestions");
+    const uri = "ui://heddleway/topic-index/topic_index_suggestions";
+    expect(tool?._meta).toEqual({ ui: { resourceUri: uri } });
+    expect(tool?.annotations).toMatchObject({ readOnlyHint: true });
+    expect(tool?.description).toContain(`"Acme"`);
+    const read = await client.readResource({ uri });
+    expect(read.contents[0]).toMatchObject({ uri, mimeType: "text/html;profile=mcp-app" });
+    const html = (read.contents[0] as { text: string }).text;
+    expect(html).toContain("ui/initialize");
+    expect(html).toContain('"identity:topic-index"');
+    expect(html).not.toMatch(/<script[^>]+src=/);
+    await vaultFor(env, bob).setConsent("topic-index", true);
+    const got = JSON.parse((await client.callTool({ name: "topic_index_suggestions", arguments: {} }) as { content: { text: string }[] }).content[0].text);
+    expect(got).toMatchObject({ status: 200, service: "topic-index", body: [] });
+  });
+
+  it("passes forms posted from the user's pages to the feature, same origin and signed in only, and answers 303 to the feature's page (the topic index's 0056)", async () => {
+    const cookie = await sessionCookie(bob);
+    const post = (path: string, headers: Record<string, string>) =>
+      call(on, path, { method: "POST", headers: { ...headers, "content-type": "application/x-www-form-urlencoded" }, body: "decision=accepted&item=thr_1%7Csug_1" });
+    expect((await post("/features/topic-index/suggestions", { cookie })).status).toBe(403);
+    expect((await post("/features/topic-index/suggestions", { cookie, origin: "https://evil.example" })).status).toBe(403);
+    expect((await post("/features/topic-index/suggestions", { origin })).headers.get("location")).toBe("/login");
+    const ok = await post("/features/topic-index/suggestions", { cookie, origin });
+    expect(ok.status).toBe(303);
+    expect(ok.headers.get("location")).toBe("/features/topic-index/suggestions");
+    const op = await post("/features/topic-index/threads/thr_nope", { cookie, origin });
+    expect(op.status).toBe(303);
+    expect(op.headers.get("location")).toBe("/features/topic-index/threads/thr_nope");
+    // Paths the feature has no action for, and features without a page, are not found; consent and disable keep their own routes.
+    expect((await post("/features/topic-index/lists", { cookie, origin })).status).toBe(404);
+    expect((await post("/features/nothing/x", { cookie, origin })).status).toBe(404);
+  });
+
   it("can be turned off from the home page", async () => {
     await vaultFor(env, bob).setConsent("topic-index", true);
     const cookie = await sessionCookie(bob);

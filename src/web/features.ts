@@ -91,6 +91,22 @@ ${new Html(result.body)}`,
   );
 }
 
+// A form posted from a feature's page (Feature.userPage.action). Same origin only, then the feature
+// does the signed-in user's own operation and names the page to go back to (303, so a reload does not post again).
+export async function userPageAction(request: Request, env: Env, name: string, sub: string, ctx: ExecutionContext): Promise<Response> {
+  const f = feature(env, name);
+  if (!f?.userPage?.action || name !== f.name) return new Response("not found", { status: 404 });
+  if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
+  const user = await session(request, env);
+  if (!user) return redirect("/login");
+  const base = `/features/${f.name}`;
+  const result = await f.userPage.action(user.sub, { path: sub, base, form: await request.formData() }, ctx);
+  if (!result) return new Response("not found", { status: 404 });
+  // Only back to this feature's own pages.
+  const location = result.location.startsWith(`${base}/`) || result.location === base || result.location.startsWith(`${base}?`) ? result.location : base;
+  return new Response(null, { status: 303, headers: { location } });
+}
+
 // The features section on the home page, or nothing when the deployment has none.
 export async function featureRows(env: Env, userId: string): Promise<Html | false> {
   const own = features(env);

@@ -207,6 +207,18 @@ describe('HTTP API', () => {
     expect((await call('GET', '/api/threads?filter=mine&since=2026-10-16T12:00:00Z', 'u_alice')).body).toEqual([]);
     expect((await call('GET', '/api/threads?since=yesterday', 'u_alice')).status).toBe(400);
 
+    // 同じ話題として張り直すと、group=same の一覧では 1 行にまとまる（0056）
+    const same = await call('POST', `/api/threads/${noteId}/links`, 'u_alice', { thread_id: threadId, kind: 'same' });
+    expect(same.body.thread.links).toMatchObject([{ threadId, route: 'manual', kind: 'same' }]);
+    expect(same.body.thread.same).toEqual([expect.objectContaining({ threadId })]);
+    expect((await call('POST', `/api/threads/${noteId}/links`, 'u_alice', { thread_id: threadId, kind: 'twin' })).status).toBe(400);
+    const flat = (await call('GET', '/api/threads', 'u_alice')).body.map((t: { id: string }) => t.id);
+    expect(flat).toEqual(expect.arrayContaining([noteId, threadId]));
+    const grouped = (await call('GET', '/api/threads?group=same', 'u_alice')).body as { id: string; same: { threadId: string }[] }[];
+    expect(grouped).toHaveLength(flat.length - 1);
+    // 写しの届いていないタスク同士なので、代表は最後に動いた問い合わせ
+    expect(grouped.find((t) => t.id === threadId)!.same.map((s) => s.threadId)).toEqual([noteId]);
+
     const unlinked = await call('POST', `/api/threads/${noteId}/unlink`, 'u_alice', { thread_id: threadId });
     expect(unlinked.body.thread.links).toEqual([]);
   });

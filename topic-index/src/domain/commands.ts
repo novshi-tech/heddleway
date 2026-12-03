@@ -1,7 +1,7 @@
 import type { CoreContext } from './context';
 import type { Directory } from './directory';
 import { DomainError } from './errors';
-import { draft, type AddressRef, type Author, type DraftEvent, type ThreadChoice } from './events';
+import { draft, type AddressRef, type Author, type LinkKind, type DraftEvent, type ThreadChoice } from './events';
 import type { Projections, SignalRecord, Thread } from './projections';
 import { addressKey, comparePos, isPending, sameAddress } from './comm';
 import { isListAddress, isStatefulSource, isTaskSource, linkCandidates, listKindOf, pendingListSignalsFor, readerOfAddress } from './turn';
@@ -245,14 +245,18 @@ export function acknowledgeAttention(
 export function linkThreads(
   p: Projections,
   viewer: Viewer,
-  input: { threadId: string; otherThreadId: string; reason?: string },
+  input: { threadId: string; otherThreadId: string; kind?: LinkKind; reason?: string },
 ): DraftEvent[] {
   const a = visibleThreadOrThrow(p, viewer, input.threadId);
   const b = visibleThreadOrThrow(p, viewer, input.otherThreadId);
   if (a.id === b.id) throw new DomainError('invalid', 'cannot link a thread to itself');
-  if (a.links.some((l) => l.threadId === b.id)) return [];
-  const route = linkCandidates(viewer, p, a).some((c) => c.threadId === b.id) ? 'anchor' : 'manual';
-  return [draft('ThreadLinked', { a: a.id, b: b.id, op: 'link', route, actorUserId: viewer.userId, reason: input.reason })];
+  const existing = a.links.find((l) => l.threadId === b.id);
+  // 種類を省いたら、結んであればその種類のまま（同じ話題を関連に戻さない）、なければ関連
+  const kind = input.kind ?? existing?.kind ?? 'related';
+  // 同じ種類で結んであれば何もしない。種類だけ違えば、経路はそのままで張り直す（0056）
+  if (existing && (existing.kind ?? 'related') === kind) return [];
+  const route = existing?.route ?? (linkCandidates(viewer, p, a).some((c) => c.threadId === b.id) ? 'anchor' : 'manual');
+  return [draft('ThreadLinked', { a: a.id, b: b.id, op: 'link', route, kind, actorUserId: viewer.userId, reason: input.reason })];
 }
 
 /** リンクを外す。両端とも読める必要がある（見えない辺は結んでいないのと同じ扱い。0033 の 3） */
@@ -265,5 +269,5 @@ export function unlinkThreads(
   const link = a.links.find((l) => l.threadId === input.otherThreadId);
   const other = link ? p.threads[link.threadId] : undefined;
   if (!link || !other || !canReadDataSource(viewer, other.dataSourceId)) return [];
-  return [draft('ThreadLinked', { a: a.id, b: link.threadId, op: 'unlink', route: link.route, actorUserId: viewer.userId, reason: input.reason })];
+  return [draft('ThreadLinked', { a: a.id, b: link.threadId, op: 'unlink', route: link.route, kind: link.kind ?? 'related', actorUserId: viewer.userId, reason: input.reason })];
 }

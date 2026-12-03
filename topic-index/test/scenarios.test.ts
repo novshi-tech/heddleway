@@ -112,6 +112,8 @@ function touches(e: DomainEvent, threadId: string, all: readonly DomainEvent[]):
     case 'ThreadMirrored':
     case 'ReplyOverdue':
     case 'AttentionAcknowledged':
+    case 'ThreadSuggested':
+    case 'SuggestionResolved':
       return e.payload.threadId === threadId;
     case 'ThreadLinked':
       return e.payload.a === threadId || e.payload.b === threadId;

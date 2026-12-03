@@ -212,4 +212,18 @@ describe('リンク（link_threads / unlink_threads）', () => {
     const link = linkThreads(log.state(), alice, { threadId: a.outcome!.threadId, otherThreadId: b.outcome!.threadId });
     expect(link[0]!.type === 'ThreadLinked' && link[0]!.payload.route).toBe('anchor');
   });
+
+  it('H8 同じ話題として結ぶ（kind: same。0056）。関連で結んであれば、経路はそのままで種類だけ張り直す。同じ種類・種類を省いたときは何もしない', () => {
+    const { log, threadId, ctx } = world();
+    const n = task(log, ctx, '件');
+    log.push(linkThreads(log.state(), alice, { threadId, otherThreadId: n }), '2026-10-16T10:01:00.000Z');
+    const same = linkThreads(log.state(), alice, { threadId, otherThreadId: n, kind: 'same' });
+    expect(same[0]!.type === 'ThreadLinked' && same[0]!.payload).toMatchObject({ op: 'link', route: 'manual', kind: 'same' });
+    log.push(same, '2026-10-16T10:02:00.000Z');
+    expect(linkThreads(log.state(), alice, { threadId: n, otherThreadId: threadId, kind: 'same' })).toEqual([]);
+    // 種類を省いて結び直しても、同じ話題は関連に戻らない
+    expect(linkThreads(log.state(), alice, { threadId, otherThreadId: n })).toEqual([]);
+    const off = unlinkThreads(log.state(), alice, { threadId, otherThreadId: n });
+    expect(off[0]!.type === 'ThreadLinked' && off[0]!.payload).toMatchObject({ op: 'unlink', kind: 'same' });
+  });
 });

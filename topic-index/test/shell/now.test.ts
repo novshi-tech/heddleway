@@ -48,6 +48,7 @@ function thread(id: string, dataSourceId: string, over: Partial<NowThread> = {})
     derivedBall: null,
     linkedActiveSinceDismissed: false,
     linkCandidates: [],
+    same: [],
     ...over,
   } as NowThread;
 }
@@ -160,6 +161,31 @@ describe('トピックの詳細（0051）', () => {
     expect(html.indexOf('野瀬が担当した')).toBeLessThan(html.indexOf('雨漏り'));
     expect(html).toContain('Carol → 野瀬');
     expect(html).toContain('<summary>続きを読む</summary>');
+  });
+
+  it('H3 同じ話題をまとめた行に「同じ話題 +N」を添え、詳細では同じ話題と関連を分けて出す（0056）', () => {
+    const merged = thread('t_jira', 'ds_bo', { myTurn: ['assignee'], same: [{ threadId: 't_mail', title: 'メール', dataSourceId: 'ds_mail' }] });
+    expect(renderNow({ ...base, threads: [merged] })).toContain('<span class="badge">同じ話題 +1</span>');
+    const html = renderThread({
+      base: '/features/topic-index',
+      thread: merged as ThreadItem,
+      list: lists[2],
+      assigneeNames: [],
+      counterparts: [],
+      linked: [
+        { id: 't_mail', title: 'メール', listName: '野瀬 の Outlook', myTurn: [], dismissed: false, same: true },
+        { id: 't_task', title: 'BO-12 を直す', listName: 'タスク', myTurn: [], dismissed: false },
+      ],
+      entries: [
+        { at: '2026-11-24T00:00:00Z', kind: 'signal', fromLinked: 'メール', fromSame: true, signal: { direction: 'inbound', from: 'Carol', to: [], body: '雨漏り', attachments: 0 } },
+      ],
+      now: NOW,
+    });
+    expect(html.indexOf('<h2>同じ話題</h2>')).toBeGreaterThan(-1);
+    expect(html.indexOf('<h2>同じ話題</h2>')).toBeLessThan(html.indexOf('threads/t_mail'));
+    expect(html.indexOf('<h2>関連づけたトピック</h2>')).toBeLessThan(html.indexOf('threads/t_task'));
+    expect(html.indexOf('<h2>関連づけたトピック</h2>')).toBeGreaterThan(html.indexOf('threads/t_mail'));
+    expect(html).toContain('<span class="badge">同じ話題: メール</span>');
   });
 
   it('H3 Jira 以外は sourceLink を元のアプリへのリンクにする（LINE の会話の画面。0055）', () => {
