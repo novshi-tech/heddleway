@@ -231,7 +231,8 @@ describe("The topic index on", () => {
     await client.connect(clientTransport);
     const { tools } = await client.listTools();
     const tool = tools.find((t) => t.name === "topic_index_suggestions");
-    const uri = "ui://heddleway/topic-index/topic_index_suggestions";
+    const uri = "ui://heddleway/topic-index/topic_index_suggestions.html";
+    expect(client.getServerCapabilities()?.extensions).toEqual({ "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } });
     expect(tool?._meta).toEqual({ ui: { resourceUri: uri }, "ui/resourceUri": uri });
     expect(tool?.annotations).toMatchObject({ readOnlyHint: true });
     expect(tool?.description).toContain(`"Acme"`);

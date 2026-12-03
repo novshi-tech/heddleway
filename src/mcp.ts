@@ -28,6 +28,7 @@ function error(message: string) {
 
 // MCP Apps (SEP-1865): the media type of a view resource.
 const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
+const MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
 
 const IDP_NAMES: Record<string, string> = { entra: "Microsoft Entra ID", google: "Google Workspace" };
 
@@ -51,7 +52,12 @@ export function buildServer(env: Env, props: McpProps, ctx: ExecutionContext): M
   const gateway = { organization, idp, url: base };
   const server = new McpServer(
     { name: "heddleway", title: `Heddleway (${organization})`, version: "0.0.0" },
-    { instructions: instructions(organization, idp, base) },
+    {
+      instructions: instructions(organization, idp, base),
+      // MCP Apps (docs/adr/0012): an extension is in use only when both sides declare it, so the server
+      // declares the UI extension when a feature has a view.
+      ...(features(env).some((f) => f.mcpView) ? { capabilities: { extensions: { [MCP_APP_EXTENSION]: { mimeTypes: [MCP_APP_MIME_TYPE] } } } } : {}),
+    },
   );
   const vault = vaultFor(env, props.userId);
 
@@ -278,11 +284,11 @@ export function buildServer(env: Env, props: McpProps, ctx: ExecutionContext): M
   for (const f of features(env)) {
     const view = f.mcpView;
     if (!view) continue;
-    const resourceUri = `ui://heddleway/${f.name}/${view.tool}`;
+    const resourceUri = `ui://heddleway/${f.name}/${view.tool}.html`;
     server.registerResource(
       `${f.name}-${view.tool}`,
       resourceUri,
-      { title: view.title, mimeType: MCP_APP_MIME_TYPE },
+      { title: view.title, mimeType: MCP_APP_MIME_TYPE, _meta: { ui: { prefersBorder: true } } },
       async () => ({ contents: [{ uri: resourceUri, mimeType: MCP_APP_MIME_TYPE, text: view.html, _meta: { ui: { prefersBorder: true } } }] }),
     );
     server.registerTool(
