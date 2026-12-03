@@ -1,10 +1,10 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { createExecutionContext, env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { publicUrl } from "../src/config";
-import { buildServer } from "../src/mcp";
+import { buildServer, mcpHandler } from "../src/mcp";
 import { registryFor } from "../src/registry";
 import { parseFrontmatter, pluginSkills } from "../src/skills";
 import { signToken } from "../src/tokens";
@@ -122,6 +122,25 @@ describe("skills over MCP", () => {
     expect(uris).toContain(`skill://${name}/close/SKILL.md`);
     expect(uris.filter((u) => u.startsWith("skill://heddleway"))).toEqual([]);
     await registryFor(env).removePlugin(name);
+  });
+
+  it("serves a client on the 2026-07-28 revision over HTTP, and its skills pass the SDK's verification", async () => {
+    const ctx = Object.assign(createExecutionContext(), { props: { userId: unique("user"), name: "u" } });
+    const e = withMode("all");
+    const fetchMcp = (input: string | URL | Request, init?: RequestInit) => mcpHandler.fetch!(new Request(input, init) as never, e, ctx);
+    const client = new Client({ name: "test", version: "0" }, { versionNegotiation: { mode: "auto" } });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { fetch: fetchMcp as typeof fetch }));
+    expect(client.getNegotiatedProtocolVersion()).toBe("2026-07-28");
+    expect(client.getServerCapabilities()?.extensions).toHaveProperty(["io.modelcontextprotocol/skills"]);
+    const skills = new SkillsClient(client);
+    expect(skills.supported).toBe(true);
+    const { skills: entries } = await skills.list();
+    const gmail = entries.find((s) => s.uri === "skill://heddleway-google/gmail/SKILL.md")!;
+    // Checks the size, the digest and that the frontmatter equals the entry's.
+    const file = await skills.read(gmail);
+    expect(file.body).toContain("Gmail");
+    for (const r of gmail.resources as { uri: string }[]) await skills.read(gmail, r.uri);
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain("api_get");
   });
 
   it("serves no skills to an app's grant", async () => {
