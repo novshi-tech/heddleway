@@ -1,6 +1,6 @@
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { ErrorCode, McpError, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { appServices, getApp, type AppDefinition } from "./apps";
 import { organizationName, publicUrl } from "./config";
@@ -438,11 +438,41 @@ function mimeTypeOf(path: string): string {
   return MIME_TYPES[path.split(".").pop()!.toLowerCase()] ?? "application/octet-stream";
 }
 
+// server/discover (protocol revision 2026-07-28): clients such as Claude ask it first and read the server's
+// capabilities from it, the Skills extension among them (docs/adr/0013). The SDK does not know the method yet
+// (it answers the request's protocol version header with 400), so it is answered here, offering the revisions
+// the SDK speaks: the client then goes on with initialize as before.
+async function discover(request: Request, server: McpServer): Promise<Response | null> {
+  if (request.method !== "POST") return null;
+  let body: unknown;
+  try {
+    body = await request.clone().json();
+  } catch {
+    return null;
+  }
+  const m = body as { jsonrpc?: unknown; id?: unknown; method?: unknown };
+  if (Array.isArray(body) || !m || m.method !== "server/discover" || (typeof m.id !== "string" && typeof m.id !== "number")) return null;
+  const low = server.server as unknown as { getCapabilities(): object; _serverInfo: object; _instructions?: string };
+  return Response.json({
+    jsonrpc: "2.0",
+    id: m.id,
+    result: {
+      resultType: "complete",
+      supportedVersions: SUPPORTED_PROTOCOL_VERSIONS,
+      capabilities: low.getCapabilities(),
+      _meta: { "io.modelcontextprotocol/serverInfo": low._serverInfo },
+      ...(low._instructions ? { instructions: low._instructions } : {}),
+    },
+  });
+}
+
 export const mcpHandler: ExportedHandler<Env> = {
   async fetch(request, env, ctx) {
     const props = (ctx as ExecutionContext & { props: McpProps }).props;
     await logCall(request, props);
     const server = buildServer(env, props, ctx);
+    const discovered = await discover(request, server);
+    if (discovered) return discovered;
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

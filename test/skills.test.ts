@@ -4,7 +4,7 @@ import { createExecutionContext, env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { publicUrl } from "../src/config";
-import { buildServer } from "../src/mcp";
+import { buildServer, mcpHandler } from "../src/mcp";
 import { registryFor } from "../src/registry";
 import { parseFrontmatter, pluginSkills } from "../src/skills";
 import { signToken } from "../src/tokens";
@@ -122,6 +122,26 @@ describe("skills over MCP", () => {
     expect(uris).toContain(`skill://${name}/close/SKILL.md`);
     expect(uris.filter((u) => u.startsWith("skill://heddleway"))).toEqual([]);
     await registryFor(env).removePlugin(name);
+  });
+
+  it("answers server/discover with its capabilities, the skills extension among them", async () => {
+    const ctx = Object.assign(createExecutionContext(), { props: { userId: unique("user"), name: "u" } });
+    const res = await mcpHandler.fetch!(
+      new Request(`${BASE}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: "d1", method: "server/discover", params: {} }),
+      }) as never,
+      withMode("all"),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { id: string; result: { supportedVersions: string[]; capabilities: { extensions: object; resources: object; tools: object } } };
+    expect(body.id).toBe("d1");
+    expect(body.result.supportedVersions).toContain("2025-06-18");
+    expect(body.result.capabilities.extensions).toEqual({ "io.modelcontextprotocol/skills": {} });
+    expect(body.result.capabilities.resources).toBeDefined();
+    expect(body.result.capabilities.tools).toBeDefined();
   });
 
   it("serves no skills to an app's grant", async () => {
