@@ -168,7 +168,7 @@ export function createApp(opts: HttpOptions) {
 
   api.get('/threads', async (c) => {
     const q = ListThreadsQuery.parse(c.req.query());
-    return c.json(await c.var.service.listThreads(c.var.userId, { filter: q.filter, dataSourceId: q.data_source, since: q.since, limit: q.limit }));
+    return c.json(await c.var.service.listThreads(c.var.userId, { filter: q.filter, dataSourceId: q.data_source, since: q.since, limit: q.limit, group: q.group === 'same' }));
   });
 
   api.get('/threads/:id', async (c) => {
@@ -206,7 +206,7 @@ export function createApp(opts: HttpOptions) {
 
   api.post('/threads/:id/links', async (c) => {
     const b = LinkBody.parse(await json(c));
-    return c.json(await c.var.service.linkThreads(c.var.userId, { threadId: c.req.param('id'), otherThreadId: b.thread_id, reason: b.reason }));
+    return c.json(await c.var.service.linkThreads(c.var.userId, { threadId: c.req.param('id'), otherThreadId: b.thread_id, kind: b.kind, reason: b.reason }));
   });
 
   api.post('/threads/:id/unlink', async (c) => {

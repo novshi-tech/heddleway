@@ -8,6 +8,7 @@ import {
   dismissThread,
   draft,
   getThreadView,
+  groupSameTopics,
   isAwaiting,
   isTriage,
   linkCandidates,
@@ -223,6 +224,40 @@ describe('リンクの可視性（0033）', () => {
     expect(aliceView.timeline.map((e) => e.kind)).not.toContain('linked');
     expect(JSON.stringify(aliceView)).not.toContain(lineThread);
     expect(derivedBall(dir, alice, p, p.threads[shared]!)).toBeNull();
+  });
+});
+
+describe('同じ話題を 1 行にまとめる（0056）', () => {
+  it('H3 同じ話題のリンクでつながった行を 1 行にまとめる。代表は写しのあるもの、名指しの理由・最後の動きは合わせる。両端を読めない人にはまとめない', () => {
+    const { log, ctx, shared, addressed, line: lineThread } = world();
+    // Bob は support@ と LINE の両方の読者、Alice は support@ だけ
+    log.push(linkThreads(log.state(), bob, { threadId: shared, otherThreadId: lineThread, kind: 'same' }), '2026-10-16T10:01:00.000Z');
+    log.push(linkThreads(log.state(), alice, { threadId: shared, otherThreadId: addressed }), '2026-10-16T10:01:30.000Z');
+    let p = log.state();
+    const bobRows = listThreads(dir, bob, p, { group: true });
+    const merged = bobRows.find((r) => r.same.length > 0)!;
+    expect(bobRows.map((r) => r.id)).not.toContain(merged.id === shared ? lineThread : shared);
+    expect(merged.same.map((s) => s.threadId)).toEqual([merged.id === shared ? lineThread : shared]);
+    // LINE のリスト宛ての名指しが、まとめた行に残る
+    expect(merged.myTurn).toContain('list');
+    // まとめないときは今までどおり別の行（直接結んだ先だけ same に出る）
+    const flat = listThreads(dir, bob, p);
+    expect(flat.map((r) => r.id)).toEqual(expect.arrayContaining([shared, lineThread]));
+    expect(flat.find((r) => r.id === lineThread)!.same.map((s) => s.threadId)).toEqual([shared]);
+    // 関連のリンクではまとめない
+    expect(bobRows.map((r) => r.id)).toContain(addressed);
+    // Alice は LINE を読めないので、リンクも見えず、まとめない
+    const aliceRows = listThreads(dir, alice, p, { group: true });
+    expect(aliceRows.find((r) => r.id === shared)!.same).toEqual([]);
+
+    // 写し（状態を持つソース）のあるタスクを同じ話題に結ぶと、代表はタスク
+    const n = task(log, ctx, 'タスク');
+    log.push(linkThreads(log.state(), alice, { threadId: shared, otherThreadId: n, kind: 'same' }), '2026-10-16T10:02:00.000Z');
+    p = log.state();
+    const rows = groupSameTopics(alice, p, listThreads(dir, alice, p));
+    const rep = rows.find((r) => r.same.some((s) => s.threadId === shared))!;
+    expect(rep.id).toBe(n);
+    expect(rows.filter((r) => r.id === shared || r.id === n)).toHaveLength(1);
   });
 });
 

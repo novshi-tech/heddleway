@@ -14,6 +14,8 @@ export const ListThreadsQuery = z.object({
   since: Instant.optional(),
   /** 返す件数の上限。新しい順（lastActivityAt）の先頭から。省略すれば全部 */
   limit: z.coerce.number().int().min(1).max(500).optional(),
+  /** same: 同じ話題のリンクでつながったトピックを 1 行にまとめる（0056）。省略すればまとめない */
+  group: z.enum(['same']).optional(),
 });
 
 export const GetThreadQuery = z.object({ since: Instant.optional() });
@@ -34,7 +36,12 @@ export const ClaimBody = z
   })
   .default({});
 
-export const LinkBody = z.object({ thread_id: z.string(), reason: z.string().optional() });
+export const LinkBody = z.object({
+  thread_id: z.string(),
+  /** same: 同じ話題（一覧で 1 行にまとめる。0056）。省略すれば関連。結んであるものを別の種類で送ると種類が変わる */
+  kind: z.enum(['related', 'same']).optional(),
+  reason: z.string().optional(),
+});
 
 /**
  * 名指しを外す（0038 の決定 3・4）。until_signal_id までの名指しを外す（省けばスレッドの最新のシグナルまで）。

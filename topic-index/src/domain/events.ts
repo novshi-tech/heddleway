@@ -139,6 +139,14 @@ export const LinkRoute = z.enum(['sent', 'anchor', 'manual']);
 export type LinkRoute = z.infer<typeof LinkRoute>;
 
 /**
+ * リンクの種類（0056 の決定 1）
+ * - related: 関連（今までのリンクはすべてこれ）
+ * - same: 同じ話題。一覧では 1 行にまとめて見せる（クエリ層）
+ */
+export const LinkKind = z.enum(['related', 'same']);
+export type LinkKind = z.infer<typeof LinkKind>;
+
+/**
  * スレッド a と b を結ぶ（op: unlink で外す）。無向で、1 つのイベントが両方のスレッドの投影に載る。
  * 追記で、元の判断は消さない
  */
@@ -147,6 +155,8 @@ export const ThreadLinked = z.object({
   b: z.string(),
   op: z.enum(['link', 'unlink']).default('link'),
   route: LinkRoute,
+  /** 同じスレッドの組を別の種類で張り直すと、種類が変わる（0056） */
+  kind: LinkKind.default('related'),
   actorUserId: z.string(),
   reason: z.string().optional(),
 });

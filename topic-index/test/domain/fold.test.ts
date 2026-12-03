@@ -250,6 +250,21 @@ describe('fold', () => {
     expect(() => fold([...log.events, { ...draft('ThreadLinked', { a: 't1', b: 'nope', route: 'manual', actorUserId: 'u' }), seq: 99, at: T2 } as DomainEvent])).toThrow(/unknown thread/);
   });
 
+  it('H1 同じ話題のリンク（kind: same。0056）は辺に kind を載せ、別の種類で張り直すと種類が変わる。kind のない今までのイベントは関連として読む', () => {
+    const log = new EventLog();
+    log.push([observed('s1'), intoNew('s1', 't1')], T0);
+    log.push([taskThread('m1', '件')], T0);
+    log.push([draft('ThreadLinked', { a: 'm1', b: 't1', route: 'manual', actorUserId: 'u_alice' })], T1);
+    let p = log.state();
+    expect(view(p, 't1').links).toEqual([{ threadId: 'm1', route: 'manual', linkedAt: T1, actorUserId: 'u_alice' }]);
+    log.push([draft('ThreadLinked', { a: 't1', b: 'm1', route: 'manual', kind: 'same', actorUserId: 'u_alice' })], T2);
+    p = log.state();
+    expect(view(p, 'm1').links).toEqual([{ threadId: 't1', route: 'manual', kind: 'same', linkedAt: T2, actorUserId: 'u_alice' }]);
+    expect(view(p, 't1').links).toEqual([{ threadId: 'm1', route: 'manual', kind: 'same', linkedAt: T2, actorUserId: 'u_alice' }]);
+    expect(view(p, 't1').log.at(-1)).toMatchObject({ kind: 'linked', otherThreadId: 'm1', linkKind: 'same' });
+    // 保存済みのイベント（kind なし）は関連として読める
+    expect(parseEvent({ ...draft('ThreadLinked', { a: 't1', b: 'm1', route: 'manual', actorUserId: 'u' }), seq: 1, at: T0 }).payload).toMatchObject({ kind: 'related' });
+  });
   it('H4 OutboundRecorded（新しい送信）でシグナルができ、SignalThreaded で置かれる。返事期待が載り、ReplyOverdue で超過、相手の名指しを外して解消', () => {
     const log = new EventLog();
     log.push([observed('s1'), intoNew('s1', 't1')], T0);

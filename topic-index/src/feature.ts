@@ -359,7 +359,7 @@ export function createTopicIndex(config: TopicIndexConfig, authenticate: Gateway
       // 今やることと区分の画面（0052）。リストの種類はデータソースの出所で決まるので、接続の状態は読まない
       const section = /^(?:(mine|awaiting|triage)|attention(?:\/([A-Za-z0-9_-]{1,128}))?)$/.exec(path);
       if (path === '' || section) {
-        const data = await service.myLists(userId);
+        const data = await service.myLists(userId, { group: true });
         const lists = data.lists.map((l) => pageList(l.dataSource, l.shared));
         const input = { base, name: data.name, lists, threads: data.threads, now };
         if (path === '') return { title: '今やること', body: renderNow(input) };

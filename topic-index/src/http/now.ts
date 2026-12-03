@@ -97,7 +97,9 @@ function row(input: Pick<NowInput, 'base' | 'now'>, t: NowThread, list: PageList
   const when = formatWhen(t.lastActivityAt, input.now, timeZone);
   const status = t.source?.statusLabel && !TASK_KINDS.includes(list?.kind ?? null) ? t.source.statusLabel : null;
   const meta = [when, list?.name ?? null, status].filter((s): s is string => !!s).map(esc).join(' · ');
-  const tags = [dueBadge(t, input.now, timeZone), ...badges].filter(Boolean).join('');
+  // 同じ話題をまとめた行（0056）は、ほかにいくつあるかを添える
+  const same = t.same.length > 0 ? `<span class="badge">同じ話題 +${t.same.length}</span>` : '';
+  const tags = [dueBadge(t, input.now, timeZone), ...badges, same].filter(Boolean).join('');
   return `<li><a class="item" href="${esc(`${input.base}/threads/${encodeURIComponent(t.id)}`)}"><span class="item-title">${esc(t.title)}</span>${tags ? `<span class="item-tags">${tags}</span>` : ''}<span class="item-meta">${meta}</span></a></li>`;
 }
 
@@ -301,6 +303,8 @@ export interface PageEntry {
   kind: string;
   /** 結んだ先のトピックのものなら、その件名 */
   fromLinked: string | null;
+  /** 結んだ先が同じ話題（0056）。経過では「同じ話題」と添える */
+  fromSame?: boolean;
   signal?: { direction: 'inbound' | 'outbound'; from: string; to: string[]; subject?: string; body: string; attachments: number };
   note?: { body: string; author: string };
   /** 操作（担当・アテンションを外した・片付け・再開・件名の変更・状態の写し・期限切れ・関連づけ）の一言 */
@@ -313,7 +317,7 @@ export interface ThreadPageInput {
   list: PageList | undefined;
   assigneeNames: string[];
   counterparts: string[];
-  linked: { id: string; title: string; listName: string; myTurn: MyTurnReason[]; dismissed: boolean }[];
+  linked: { id: string; title: string; listName: string; myTurn: MyTurnReason[]; dismissed: boolean; same?: boolean }[];
   entries: PageEntry[];
   now: string;
   timeZone?: string;
@@ -351,7 +355,7 @@ export function renderThread(input: ThreadPageInput): string {
 
   const entry = (e: PageEntry) => {
     const when = esc(formatWhen(e.at, input.now, timeZone) ?? e.at);
-    const linked = e.fromLinked ? `<span class="badge">関連: ${esc(e.fromLinked)}</span>` : '';
+    const linked = e.fromLinked ? `<span class="badge">${e.fromSame ? '同じ話題' : '関連'}: ${esc(e.fromLinked)}</span>` : '';
     if (e.signal) {
       const s = e.signal;
       const dir = s.direction === 'outbound' ? '送信' : '受信';
@@ -363,20 +367,25 @@ export function renderThread(input: ThreadPageInput): string {
     return `<li class="entry op"><p class="entry-meta">${esc(e.text ?? e.kind)} · ${when}</p></li>`;
   };
 
+  // 同じ話題（0056）と関連は分けて出す。同じ話題は一覧でこのトピックにまとめているもの
+  const linkedSection = (heading: string, ls: ThreadPageInput['linked']) =>
+    ls.length > 0
+      ? `<h2>${heading}</h2>\n<ul class="list">${ls
+          .map(
+            (l) =>
+              `<li><div class="row-main"><a class="row-title" href="${esc(`${input.base}/threads/${encodeURIComponent(l.id)}`)}">${esc(l.title)}</a><p class="row-sub">${esc(l.listName)}${l.dismissed ? ' · 片付け済み' : ''}</p></div><div class="row-actions">${l.myTurn.map((r) => `<span class="badge">${REASON_LABEL[r]}</span>`).join('')}</div></li>`,
+          )
+          .join('\n')}</ul>`
+      : '';
+
   const parts = [
     `<a class="back" href="${esc(input.base)}">← 今やること</a>`,
     `<h1>${esc(t.title)}</h1>`,
     badges.length > 0 ? `<p class="badges">${badges.join(' ')}</p>` : '',
     `<ul class="facts">${facts.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`,
     link ? `<p><a class="button quiet" href="${esc(link.href)}" rel="noopener noreferrer" target="_blank">${esc(link.label)}</a></p>` : '',
-    input.linked.length > 0
-      ? `<h2>関連づけたトピック</h2>\n<ul class="list">${input.linked
-          .map(
-            (l) =>
-              `<li><div class="row-main"><a class="row-title" href="${esc(`${input.base}/threads/${encodeURIComponent(l.id)}`)}">${esc(l.title)}</a><p class="row-sub">${esc(l.listName)}${l.dismissed ? ' · 片付け済み' : ''}</p></div><div class="row-actions">${l.myTurn.map((r) => `<span class="badge">${REASON_LABEL[r]}</span>`).join('')}</div></li>`,
-          )
-          .join('\n')}</ul>`
-      : '',
+    linkedSection('同じ話題', input.linked.filter((l) => l.same)),
+    linkedSection('関連づけたトピック', input.linked.filter((l) => !l.same)),
     '<h2>経過</h2>',
     input.entries.length > 0 ? `<ol class="timeline">${[...input.entries].reverse().map(entry).join('\n')}</ol>` : '<p class="empty">まだ何もありません。</p>',
     '<p class="hint">新しいものが上です。返信・担当・アテンションを外すなどの操作は、エージェント(Claude など)に頼んでください。</p>',

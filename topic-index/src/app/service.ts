@@ -68,6 +68,7 @@ import {
   type MoveTarget,
   type Projections,
   type Seed,
+  type LinkKind,
   type ThreadFilter,
   type TimelineEntry,
   type Viewer,
@@ -490,7 +491,10 @@ export class TopicIndexService {
     return this.getContact(userId, contactId);
   }
 
-  async listThreads(userId: string, opts: { filter?: ThreadFilter; dataSourceId?: string; since?: string; limit?: number; candidates?: boolean } = {}) {
+  async listThreads(
+    userId: string,
+    opts: { filter?: ThreadFilter; dataSourceId?: string; since?: string; limit?: number; candidates?: boolean; group?: boolean } = {},
+  ) {
     const { viewer, dir } = await this.viewer(userId);
     // 見えるリストのスレッドの行だけ。open 系の絞り込みは開いているものだけ（0047 の決定 2）
     const filter = opts.filter ?? 'open';
@@ -539,7 +543,7 @@ export class TopicIndexService {
     return { acknowledged };
   }
 
-  async linkThreads(userId: string, input: { threadId: string; otherThreadId: string; reason?: string }) {
+  async linkThreads(userId: string, input: { threadId: string; otherThreadId: string; kind?: LinkKind; reason?: string }) {
     const { viewer } = await this.viewer(userId);
     await this.run((p) => ({ events: linkThreads(p, viewer, input), result: undefined }), () => this.threadScope({ threadIds: [input.threadId, input.otherThreadId] }));
     return this.getThread(userId, input.threadId);
@@ -640,7 +644,8 @@ export class TopicIndexService {
   }
 
   /** 本人の「参加中のリスト」の画面の材料（0048）。見えるリストと、その開いているトピック。User を作らない（画面を開いただけでは名乗らない） */
-  async myLists(userId: string) {
+  /** group: 同じ話題のトピックを 1 行にまとめる（今やることの画面。参加中のリストはリストごとに数えるのでまとめない。0056） */
+  async myLists(userId: string, opts: { group?: boolean } = {}) {
     const { viewer, dir } = await this.viewer(userId);
     // 呼び方のない人の Contact は、名前がアドレスそのまま（Teams の ID など）で作られている（people.ts）。画面には出さず、名前なしにする
     const displayName = (r: { userId: string; contactId: string | null }) => {
@@ -655,7 +660,7 @@ export class TopicIndexService {
       return { ...l, readers: l.readers.map((r) => ({ ...r, name: displayName(r) })), shared: ds?.kind === 'service' && !!ds.shared };
     });
     // 画面は結び候補を出さないので、キーの索引を読まない（0052）
-    const threads = lists.length > 0 ? await this.listThreads(userId, { filter: 'open', candidates: false }) : [];
+    const threads = lists.length > 0 ? await this.listThreads(userId, { filter: 'open', candidates: false, group: opts.group }) : [];
     return { name: dir.user(userId)?.name ?? '', lists, threads };
   }
 
@@ -685,8 +690,9 @@ export class TopicIndexService {
       : [];
     const counterparts = [...t.counterpartContactIds.map((id) => contactName(dir, id)).filter((n) => n !== ''), ...t.counterpartAddresses.map((a) => hintOf(a) ?? a.value)];
     const titleOf = (id: string) => (id === t.id ? null : (view.linked.find((l) => l.threadId === id)?.title ?? null));
+    const sameIds = new Set(view.linked.filter((l) => l.kind === 'same').map((l) => l.threadId));
     const entries = view.timeline.map((e) => {
-      const base = { at: e.at, kind: e.kind, fromLinked: titleOf(e.threadId) };
+      const base = { at: e.at, kind: e.kind, fromLinked: titleOf(e.threadId), fromSame: sameIds.has(e.threadId) };
       if (e.signal) {
         const s = e.signal;
         return {
@@ -698,7 +704,7 @@ export class TopicIndexService {
       return { ...base, text: entryText(e, userName, (id) => titleOf(id) ?? p.threads[id]?.title ?? null) };
     });
     const dsName = (id: string) => dir.dataSource(id)?.name ?? id;
-    const linked = view.linked.map((l) => ({ id: l.threadId, title: l.title, listName: dsName(l.dataSourceId), myTurn: l.myTurn, dismissed: l.dismissed }));
+    const linked = view.linked.map((l) => ({ id: l.threadId, title: l.title, listName: dsName(l.dataSourceId), myTurn: l.myTurn, dismissed: l.dismissed, same: l.kind === 'same' }));
     const ds = dir.dataSource(t.dataSourceId);
     // LINE のトピックは、受け口の会話の画面へのリンクに使う会話（0049 の conversationId。ADR 0055）
     const lineConversation =
@@ -745,6 +751,7 @@ function entryText(e: TimelineEntry, userName: (id: string | null | undefined) =
     case 'linked':
     case 'unlinked': {
       const other = e.otherThreadId ? threadTitle(e.otherThreadId) : null;
+      if (e.kind === 'linked' && e.linkKind === 'same') return `${by}${other ? `「${other}」を` : 'トピックを'}同じ話題にした`;
       return `${by}${other ? `「${other}」を` : 'トピックを'}${e.kind === 'linked' ? '関連づけた' : '関連づけから外した'}`;
     }
     case 'mirrored': {

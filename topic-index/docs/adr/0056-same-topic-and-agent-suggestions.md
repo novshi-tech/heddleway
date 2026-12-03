@@ -60,3 +60,13 @@
 2. To Do・Jira の完了の書き戻しは、エージェントの作業の提案になる(本体は書かない)。提案を作るのを毎回エージェントに頼むか、1 タップの「完了」で書き戻しの提案を自動で作るか
 3. 提案の寿命(拾われないまま古くなったものをいつ消すか)
 4. 共有リストの全体を見せる画面(背景の 3)は別の ADR
+
+## 実装の記録
+
+### 決定 1(2026-12-03)
+
+- `ThreadLinked.kind`(`related` / `same`、既定 `related`)。投影の辺は `same` のときだけ `kind: 'same'` を持ち、今までの投影・イベントは書き換えない。同じ組を別の種類で張り直すと、経路はそのままで種類が変わる(`linkThreads`)
+- クエリ層: `ThreadItem.same`(見える同じ話題の先)と `groupSameTopics`(渡した行の中だけで union-find。代表は写しのあるもの → 最後に動いたもの。`myTurn`・`awaiting`・`lastActivityAt` を合わせる)。`listThreads` の `group` で使う
+- REST: `GET /threads?group=same`(省略すればまとめない)、`POST /threads/{id}/links` の `kind`
+- 画面: 今やることは `group` でまとめ、行に「同じ話題 +N」。参加中のリストはリストごとに数えるのでまとめない。詳細は「同じ話題」と「関連づけたトピック」を分け、経過の結んだ先のバッジも「同じ話題」と出す
+- スキル: link_threads の `kind`、list_threads の `group=same` と `same`、「同じ話題が 2 つに見える」の手順(heddleway 0.36.0)

@@ -141,7 +141,7 @@ function onLinked(s: Projections, e: DomainEvent, p: PayloadOf<'ThreadLinked'>, 
   for (const [t, other] of ends) {
     t.links = t.links.filter((l) => l.threadId !== other);
     if (p.op === 'link') {
-      t.links.push({ threadId: other, route: p.route, linkedAt: e.at, actorUserId: p.actorUserId });
+      t.links.push({ threadId: other, route: p.route, ...(p.kind === 'same' ? { kind: 'same' as const } : {}), linkedAt: e.at, actorUserId: p.actorUserId });
       t.links.sort((x, y) => (x.threadId < y.threadId ? -1 : x.threadId > y.threadId ? 1 : 0));
     }
     t.log.push({
@@ -150,6 +150,7 @@ function onLinked(s: Projections, e: DomainEvent, p: PayloadOf<'ThreadLinked'>, 
       kind: p.op === 'link' ? 'linked' : 'unlinked',
       otherThreadId: other,
       route: p.route,
+      ...(p.op === 'link' && p.kind === 'same' ? { linkKind: 'same' as const } : {}),
       actorUserId: p.actorUserId,
       reason: p.reason,
     });

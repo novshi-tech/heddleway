@@ -1,4 +1,4 @@
-import type { AddressRef, Anchors, Author, FileRef, LinkRoute, MirrorFields, ThreadedBy } from './events';
+import type { AddressRef, Anchors, Author, FileRef, LinkKind, LinkRoute, MirrorFields, ThreadedBy } from './events';
 import type { Channel } from './entities';
 
 /** スレッドのログの位置（時刻・seq の順。sortLog と同じ） */
@@ -88,6 +88,8 @@ export interface ThreadLogEntry {
   /** linked / unlinked: 相手のスレッドと経路 */
   otherThreadId?: string;
   route?: LinkRoute;
+  /** linked: 同じ話題として結んだ（0056）。関連なら省く */
+  linkKind?: 'same';
   /** note: メモの ID・本文・書き手（0039 の決定 2） */
   noteId?: string;
   body?: string;
@@ -117,6 +119,8 @@ export interface SourceState {
 export interface ThreadLink {
   threadId: string;
   route: LinkRoute;
+  /** 同じ話題のリンクだけ 'same'。省略は関連（今までの投影には無い。0056） */
+  kind?: LinkKind;
   linkedAt: string;
   actorUserId: string;
 }
