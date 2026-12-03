@@ -395,13 +395,13 @@ export function createTopicIndex(config: TopicIndexConfig, authenticate: Gateway
     async userAction(userId, { path, base, form }) {
       const service = build(config);
       if (path === 'suggestions') {
-        // 行の「承認」「却下」（one）か、選んだものをまとめて（item と decision）
+        // 行の「承認」「却下」「承認を取り消す」（one）か、選んだものをまとめて（item と decision）
         const one = form.get('one');
-        let decision: 'accepted' | 'declined';
+        let decision: 'accepted' | 'declined' | 'cancel';
         let values: string[];
         if (typeof one === 'string' && one !== '') {
           const [d, ...rest] = one.split('|');
-          decision = d === 'accepted' ? 'accepted' : 'declined';
+          decision = d === 'accepted' ? 'accepted' : d === 'cancel' ? 'cancel' : 'declined';
           values = [rest.join('|')];
         } else {
           decision = form.get('decision') === 'accepted' ? 'accepted' : 'declined';

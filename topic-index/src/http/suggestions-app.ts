@@ -131,6 +131,7 @@ const SCRIPT = String.raw`
       const parts = [];
       if (n('accepted')) parts.push(n('accepted') + ' 個を承認しました');
       if (n('declined')) parts.push(n('declined') + ' 個を却下しました');
+      if (n('cancelled')) parts.push(n('cancelled') + ' 個の承認を取り消しました');
       if (n('skipped')) parts.push(n('skipped') + ' 個はもう決まっていました');
       if (failed.length) parts.push(failed.length + ' 個は今はできません(' + failed.map((f) => f.error).join(' / ') + ')');
       state.notice = parts.join('。');
@@ -179,7 +180,7 @@ const SCRIPT = String.raw`
   }
   const who = (s) => (s.author && s.author.kind === 'agent' ? s.author.name + '(エージェント)' : '本人');
 
-  const DECIDED = { accepted: '承認済み', declined: '却下済み', skipped: 'もう決まっていました', failed: '今はできません', gone: 'ほかで決まりました' };
+  const DECIDED = { accepted: '承認済み', declined: '却下済み', cancelled: '承認を取り消しました', skipped: 'もう決まっていました', failed: '今はできません', gone: 'ほかで決まりました' };
 
   function runButton() {
     return el('button', { text: 'この会話で実行を頼む (' + state.accepted.length + ')', onclick: askToRun });
@@ -248,7 +249,12 @@ const SCRIPT = String.raw`
     if (rows.length === 0 && state.notice) app.append(el('p', { class: 'notice', role: 'status', text: state.notice }));
     if (state.accepted.length > 0) {
       app.append(el('h2', {}, [document.createTextNode('承認したエージェントの作業 '), el('span', { class: 'count', text: String(state.accepted.length) })]));
-      app.append(el('ul', { class: 'list' }, state.accepted.map((s) => el('li', {}, [el('p', { class: 'title', text: label(s, titles) }), el('p', { class: 'sub', text: s.threadTitle })]))));
+      // 間違えて承認したものは、実行前なら取り消せる
+      app.append(el('ul', { class: 'list' }, state.accepted.map((s) => el('li', {}, [
+        el('p', { class: 'title', text: label(s, titles) }),
+        el('p', { class: 'sub', text: s.threadTitle }),
+        el('div', { class: 'actions' }, [el('button', { class: 'quiet', disabled: state.busy, text: '承認を取り消す', onclick: () => resolve([s], 'cancel') })]),
+      ]))));
       if (rows.length === 0) app.append(el('div', { class: 'actions' }, [runButton()]));
     }
   }

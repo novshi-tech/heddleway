@@ -133,13 +133,12 @@ describe('提案を決める（SuggestionResolved）', () => {
     expect(r.events.map((e) => e.type)).toEqual(['ThreadDismissed', 'SuggestionResolved']);
   });
 
-  it('H4 承認済みのエージェントの作業は、トピックを片付けた後も残る。決めていない提案は閉じたトピックのものを出さない。中身の違う作業は別の提案', () => {
+  it('H4 承認済みのエージェントの作業は、トピックを片付けた後も残る。決めていない提案は閉じたトピックのものを出さない。作業は 1 つのトピックに 1 つまで', () => {
     const { log, ctx, shared } = world();
     const task1 = suggest(log.state(), alice, dir, ctx, { threadId: shared, action: { kind: 'agent_task', summary: '返信する', detail: '本文 A' }, reason: '返事' });
     log.push(task1.events, T1);
-    const task2 = suggest(log.state(), alice, dir, ctx, { threadId: shared, action: { kind: 'agent_task', summary: '返信する', detail: '本文 B' }, reason: '返事' });
-    expect(task2.suggestionId).not.toBe(task1.suggestionId);
-    log.push(task2.events, T1);
+    // 言い回しの違う同じ作業を重ねて提案させない（決めていないもの・承認して実行待ちのものがあるあいだ）
+    expect(() => suggest(log.state(), alice, dir, ctx, { threadId: shared, action: { kind: 'agent_task', summary: '返信する', detail: '本文 B' }, reason: '返事' })).toThrow(/already has an agent task/);
     const drop = suggest(log.state(), alice, dir, ctx, { threadId: shared, action: { kind: 'dismiss' }, reason: '済み' });
     log.push(drop.events, T1);
     const ok = resolveSuggestions(log.state(), alice, dir, {
@@ -170,5 +169,41 @@ describe('提案を決める（SuggestionResolved）', () => {
     log.push(done, T2);
     expect(listSuggestions(alice, log.state(), 'done')).toMatchObject([{ result: '完了にした', status: 'done' }]);
     expect(completeSuggestion(log.state(), alice, { threadId: n, suggestionId: s.suggestionId! })).toEqual([]);
+  });
+
+  it('H4 間違えて承認したエージェントの作業は、実行前なら取り消せる（却下として閉じる）。取り消すと次の作業を提案できる。索引の操作と実行済みの作業は取り消せない', () => {
+    const { log, ctx, shared, other } = world();
+    const t1 = suggest(log.state(), alice, dir, ctx, { threadId: shared, action: { kind: 'agent_task', summary: '返信する' }, reason: '返事' });
+    log.push(t1.events, T1);
+    const op = suggest(log.state(), alice, dir, ctx, { threadId: other, action: { kind: 'claim' }, reason: '担当がいない' });
+    log.push(op.events, T1);
+    log.push(resolveSuggestions(log.state(), alice, dir, { items: [{ threadId: shared, suggestionId: t1.suggestionId! }, { threadId: other, suggestionId: op.suggestionId! }], decision: 'accepted' }).events, T1);
+    expect(() => suggest(log.state(), alice, dir, ctx, { threadId: shared, action: { kind: 'agent_task', summary: '別の言い方で返信する' }, reason: '返事' })).toThrow(/accepted and not done yet/);
+
+    // 却下は決着済みの提案に効かない（古い画面から送られても承認は消えない）
+    expect(resolveSuggestions(log.state(), alice, dir, { items: [{ threadId: shared, suggestionId: t1.suggestionId! }], decision: 'declined' }).outcomes[0]!.status).toBe('skipped');
+    const cancel = resolveSuggestions(log.state(), alice, dir, {
+      items: [
+        { threadId: shared, suggestionId: t1.suggestionId! },
+        { threadId: other, suggestionId: op.suggestionId! },
+      ],
+      decision: 'cancel',
+    });
+    expect(cancel.outcomes.map((o) => o.status)).toEqual(['cancelled', 'skipped']);
+    log.push(cancel.events, T2);
+    expect(listSuggestions(alice, log.state(), 'accepted').map((s) => s.suggestionId)).toEqual([op.suggestionId]);
+    expect(listSuggestions(alice, log.state(), 'declined').map((s) => s.suggestionId)).toEqual([t1.suggestionId]);
+    // 担当はそのまま（索引の操作の取り消しは詳細の操作で）
+    expect(log.state().threads[other]!.ownerUserId).toBe('u_alice');
+    // 取り消したので、改めて提案できる
+    expect(suggest(log.state(), alice, dir, ctx, { threadId: shared, action: { kind: 'agent_task', summary: '別の言い方で返信する' }, reason: '返事' }).events).toHaveLength(1);
+
+    // 実行済み（done）は取り消せない
+    const n = task(log, ctx, 'タスク');
+    const t2 = suggest(log.state(), alice, dir, ctx, { threadId: n, action: { kind: 'agent_task', summary: 'To Do を完了にする' }, reason: '済んだ' });
+    log.push(t2.events, T1);
+    log.push(resolveSuggestions(log.state(), alice, dir, { items: [{ threadId: n, suggestionId: t2.suggestionId! }], decision: 'accepted' }).events, T1);
+    log.push(completeSuggestion(log.state(), alice, { threadId: n, suggestionId: t2.suggestionId! }), T2);
+    expect(resolveSuggestions(log.state(), alice, dir, { items: [{ threadId: n, suggestionId: t2.suggestionId! }], decision: 'cancel' }).outcomes[0]!.status).toBe('skipped');
   });
 });

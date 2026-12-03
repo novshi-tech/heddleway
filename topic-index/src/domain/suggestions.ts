@@ -45,7 +45,8 @@ function sameAction(a: SuggestedAction, b: SuggestedAction): boolean {
 /**
  * 提案を作る。提案は書き手の本人（viewer）宛て（エージェントは本人として動く）。
  * 索引の操作は、今できないもの（タスクの片付け・個人リストの担当など）と、もう済んでいるもの（片付け済み・担当済み・外すアテンションがない・結び済み）を断る。
- * 同じ中身の開いた提案があれば何もしない
+ * 同じ中身の開いた提案があれば何もしない。エージェントの作業は 1 つのトピックに 1 つまで（決めていない・承認して実行待ちのものがあれば、
+ * 言い回しが違っても同じ作業の重ね提案になりやすいので断る。直すなら前の提案を却下・取り消してから）
  */
 export function suggest(
   p: Projections,
@@ -58,6 +59,10 @@ export function suggest(
   const open = (t.suggestions ?? []).filter((s) => s.forUserId === viewer.userId && s.status === 'open');
   const dup = open.find((s) => sameAction(s.action, input.action));
   if (dup) return { events: [], suggestionId: dup.suggestionId };
+  if (input.action.kind === 'agent_task') {
+    const pending = (t.suggestions ?? []).find((s) => s.forUserId === viewer.userId && s.action.kind === 'agent_task' && (s.status === 'open' || s.status === 'accepted'));
+    if (pending) throw new DomainError('invalid', `thread ${t.id} already has an agent task ${pending.status === 'open' ? 'waiting for a decision' : 'accepted and not done yet'} (${pending.suggestionId}); decline or cancel it first`);
+  }
   if (open.length >= MAX_OPEN_SUGGESTIONS_PER_THREAD) throw new DomainError('invalid', `thread ${t.id} already has ${open.length} open suggestions`);
   if (input.action.kind !== 'agent_task' && operationEvents(p, viewer, dir, t, input.action, input.reason).length === 0) {
     throw new DomainError('invalid', `nothing to do: ${input.action.kind} is already done for thread ${t.id}`);
@@ -79,18 +84,21 @@ export function suggest(
   };
 }
 
-export type SuggestionDecision = 'accepted' | 'declined';
+/** cancel: 承認してまだ実行していないエージェントの作業の承認を取り消す（決着は declined として残る） */
+export type SuggestionDecision = 'accepted' | 'declined' | 'cancel';
 
 export interface ResolveOutcome {
   threadId: string;
   suggestionId: string;
-  /** accepted / declined: 決めた。skipped: もう決着している・操作がもう済んでいる。failed: 今はできない（理由つき） */
-  status: 'accepted' | 'declined' | 'skipped' | 'failed';
+  /** accepted / declined: 決めた。cancelled: 承認を取り消した。skipped: もう決着している・操作がもう済んでいる・取り消せない。failed: 今はできない（理由つき） */
+  status: 'accepted' | 'declined' | 'cancelled' | 'skipped' | 'failed';
   error?: string;
 }
 
 /**
  * 提案をまとめて決める（承認・却下）。決められるのは本人宛ての開いた提案だけ。
+ * 取り消し（cancel）は、承認してまだ実行していないエージェントの作業だけに効き、却下として閉じる（間違えて承認したとき）。
+ * 索引の操作の提案は承認と同時に操作が入っているので取り消さない（戻すのは詳細の操作で）。
  * 承認した索引の操作は、本人の操作として同じ書き込みで入る。今はできないもの（ほかの人が先に片付けた後の担当など）は failed で残し、
  * ほかの提案の決着は止めない。操作がもう済んでいれば、提案だけ閉じる（skipped ではなく accepted）
  */
@@ -110,6 +118,15 @@ export function resolveSuggestions(
     const s = t && canReadDataSource(viewer, t.dataSourceId) ? t.suggestions?.find((x) => x.suggestionId === item.suggestionId && x.forUserId === viewer.userId) : undefined;
     if (!t || !s) {
       outcomes.push({ ...item, status: 'failed', error: `suggestion ${item.suggestionId} not found` });
+      continue;
+    }
+    if (input.decision === 'cancel') {
+      if (s.status === 'accepted' && s.action.kind === 'agent_task') {
+        events.push(draft('SuggestionResolved', { suggestionId: s.suggestionId, threadId: t.id, decision: 'declined', actorUserId: viewer.userId }));
+        outcomes.push({ ...item, status: 'cancelled' });
+      } else {
+        outcomes.push({ ...item, status: 'skipped' });
+      }
       continue;
     }
     if (s.status !== 'open') {
