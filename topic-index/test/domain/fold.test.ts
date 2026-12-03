@@ -70,6 +70,16 @@ describe('fold', () => {
     expect((parseEvent(JSON.parse(JSON.stringify(log.events[0]))).payload as { fromName?: string }).fromName).toBe('Carol 工務店');
   });
 
+  it('H1 宛先の表示名（toNames。0054）もシグナルの記録に残り、保存した形から読み直しても落ちない', () => {
+    const log = new EventLog();
+    log.push([observed('s1', { toNames: [{ value: 'alice@ubs.example', name: 'Alice' }] }), intoNew('s1', 't1')], T0);
+    log.push([observed('s2'), into('s2', 't1')], T1);
+    const p = log.state();
+    expect(p.signals['s1']!.toNames).toEqual([{ value: 'alice@ubs.example', name: 'Alice' }]);
+    expect('toNames' in p.signals['s2']!).toBe(false);
+    expect((parseEvent(JSON.parse(JSON.stringify(log.events[0]))).payload as { toNames?: unknown }).toNames).toEqual([{ value: 'alice@ubs.example', name: 'Alice' }]);
+  });
+
   it('H1 SignalObserved + SignalThreaded(new) でスレッドができ、窓口宛て（リスト宛て）の名指しが読者に残る。担当はいないので仕分け待ち', () => {
     const log = new EventLog();
     log.push([observed('s1'), intoNew('s1', 't1')], T0);

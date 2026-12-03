@@ -402,7 +402,7 @@ export function renderThread(input: ThreadPageInput): string {
     input.notice ? `<p class="notice" role="status">${esc(input.notice)}</p>` : '',
     badges.length > 0 ? `<p class="badges">${badges.join(' ')}</p>` : '',
     input.actions && input.actions.length > 0
-      ? `<form method="post" action="${esc(`${input.base}/threads/${encodeURIComponent(t.id)}`)}" class="row-actions">${input.actions
+      ? `<form method="post" action="${esc(`${input.base}/threads/${encodeURIComponent(t.id)}`)}" class="row-actions thread-actions">${input.actions
           .map((a) => `<button${a === 'dismiss' || a === 'release' ? ' class="quiet"' : ''} name="op" value="${a}">${THREAD_ACTION_LABEL[a]}</button>`)
           .join('')}</form>`
       : '',

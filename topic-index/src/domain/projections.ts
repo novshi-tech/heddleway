@@ -168,6 +168,8 @@ export interface SignalRecord {
   /** 送り主の表示名（0054） */
   fromName?: string;
   to: AddressRef[];
+  /** 宛先の表示名（0054） */
+  toNames?: { value: string; name: string }[];
   subject?: string;
   body: string;
   anchors: Anchors;

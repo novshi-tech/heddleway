@@ -36,11 +36,14 @@ export function createdSignal(dataSourceId: string, issue: JiraIssue): InboundSi
   const from = account(f.reporter.accountId);
   const to = f.assignee && f.assignee.accountId !== f.reporter.accountId ? [account(f.assignee.accountId)] : [];
   const body = adfText(f.description).trim();
+  const assigneeName = f.assignee?.displayName?.trim();
   return {
     dataSourceId,
     channel: 'jira',
     from,
+    ...(f.reporter.displayName?.trim() ? { fromName: f.reporter.displayName.trim() } : {}),
     to,
+    ...(to.length > 0 && assigneeName ? { toNames: [{ value: f.assignee!.accountId, name: assigneeName }] } : {}),
     subject: `[${issue.key}] ${f.summary ?? ''}`.trim(),
     body,
     anchors: { messageId: issue.key, threadKey: issue.key, ...refs(body, issue.key) },
@@ -56,12 +59,15 @@ export function commentSignal(dataSourceId: string, issue: JiraIssue, comment: J
   const to = mentions(comment.body).filter((id) => id !== author);
   const body = adfText(comment.body).trim();
   const ref = `${issue.key}#c${comment.id}`;
+  const names = mentionNames(comment.body);
+  const toNames = to.flatMap((id) => (names.get(id) ? [{ value: id, name: names.get(id)! }] : []));
   return {
     dataSourceId,
     channel: 'jira',
     from: account(author),
     ...(comment.author.displayName?.trim() ? { fromName: comment.author.displayName.trim() } : {}),
     to: to.map(account),
+    ...(toNames.length > 0 ? { toNames } : {}),
     subject: `[${issue.key}] ${issue.fields.summary ?? ''}`.trim(),
     body,
     anchors: { messageId: ref, threadKey: issue.key, ...refs(body, issue.key) },
@@ -135,6 +141,20 @@ export function mentions(doc: Adf | null | undefined): string[] {
   };
   if (doc) walk(doc);
   return ids;
+}
+
+/** ADF のメンションの表示名（accountId → 名前。先頭の @ は外す） */
+export function mentionNames(doc: Adf | null | undefined): Map<string, string> {
+  const names = new Map<string, string>();
+  const walk = (n: Adf) => {
+    if (n.type === 'mention' && typeof n.attrs?.id === 'string' && typeof n.attrs?.text === 'string') {
+      const name = n.attrs.text.replace(/^@/, '').trim();
+      if (name && !names.has(n.attrs.id)) names.set(n.attrs.id, name);
+    }
+    for (const c of n.content ?? []) walk(c);
+  };
+  if (doc) walk(doc);
+  return names;
 }
 
 /** 本文で触れている課題キー（自分は除く）と PR（結び候補。区切りには使わない） */

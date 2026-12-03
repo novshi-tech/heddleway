@@ -755,20 +755,32 @@ export class TopicIndexService {
     const view = getThreadView(dir, viewer, p, threadId);
     if (!view) return null;
     const userName = (id: string | null | undefined) => (id ? dir.user(id)?.name || '(呼び方なし)' : '');
-    // ソースが添えた送り主の表示名（0054）。Contact の呼び方がなければ、同じアドレスの一番新しい表示名で呼ぶ
+    // ソースが添えた送り主・宛先の表示名（0054）。Contact の呼び方がなければ、同じアドレスの一番新しい表示名で呼ぶ
     const hints = new Map<string, string>();
-    for (const e of view.timeline) if (e.signal?.fromName) hints.set(`${e.signal.from.channel}:${e.signal.from.value.toLowerCase()}`, e.signal.fromName);
+    for (const e of view.timeline) {
+      const s = e.signal;
+      if (!s) continue;
+      if (s.fromName) hints.set(`${s.from.channel}:${s.from.value.toLowerCase()}`, s.fromName);
+      for (const n of s.toNames ?? []) for (const a of s.to) if (a.value === n.value) hints.set(`${a.channel}:${a.value.toLowerCase()}`, n.name);
+    }
     const hintOf = (ref: AddressRef) => hints.get(`${ref.channel}:${ref.value.toLowerCase()}`);
+    // 名前が分からないアドレスは、メールアドレスならそのまま、ID（Jira の accountId など）なら出さずに人数で言う
+    const readable = (ref: AddressRef) => (ref.value.includes('@') ? ref.value : null);
     const addressName = (ref: AddressRef) => {
       const cid = dir.contactIdOfAddress(ref);
       const own = cid ? contactName(dir, cid) : '';
-      return own || hintOf(ref) || ref.value;
+      return own || hintOf(ref) || readable(ref);
+    };
+    const withOthers = (names: (string | null)[]) => {
+      const known = names.filter((n): n is string => !!n);
+      const unknown = names.length - known.length;
+      return unknown > 0 ? [...known, known.length > 0 ? `ほか ${unknown} 人` : `${unknown} 人`] : known;
     };
     const t = view.thread;
     const assigneeNames = t.assignee
-      ? [...t.assignee.userIds.map(userName), ...t.assignee.contactIds.map((id) => contactName(dir, id) || id), ...t.assignee.addresses.map((a) => hintOf(a) ?? a.value)]
+      ? withOthers([...t.assignee.userIds.map(userName), ...t.assignee.contactIds.map((id) => contactName(dir, id) || null), ...t.assignee.addresses.map((a) => hintOf(a) ?? readable(a))])
       : [];
-    const counterparts = [...t.counterpartContactIds.map((id) => contactName(dir, id)).filter((n) => n !== ''), ...t.counterpartAddresses.map((a) => hintOf(a) ?? a.value)];
+    const counterparts = withOthers([...t.counterpartContactIds.map((id) => contactName(dir, id)).filter((n) => n !== ''), ...t.counterpartAddresses.map((a) => hintOf(a) ?? readable(a))]);
     const titleOf = (id: string) => (id === t.id ? null : (view.linked.find((l) => l.threadId === id)?.title ?? null));
     const sameIds = new Set(view.linked.filter((l) => l.kind === 'same').map((l) => l.threadId));
     const entries = view.timeline.map((e) => {
@@ -777,7 +789,7 @@ export class TopicIndexService {
         const s = e.signal;
         return {
           ...base,
-          signal: { direction: s.direction, from: addressName(s.from), to: s.to.map(addressName), subject: s.subject, body: s.body, attachments: s.attachments.length },
+          signal: { direction: s.direction, from: addressName(s.from) ?? '名前の分からない人', to: withOthers(s.to.map(addressName)), subject: s.subject, body: s.body, attachments: s.attachments.length },
         };
       }
       if (e.note) return { ...base, note: { body: e.note.body, author: e.note.author.kind === 'agent' ? `${e.note.author.name}(エージェント)` : userName(e.actorUserId) } };

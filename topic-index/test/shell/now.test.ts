@@ -243,6 +243,13 @@ describe('トピックの詳細（0051）', () => {
     expect(e2 && 'signal' in e2 ? e2.signal!.from : null).toBe('Dave 工務店');
     expect(page2?.counterparts).toContain('Dave 工務店');
 
+    // ID だけのアドレス（Jira の accountId など）は出さずに人数で言う。宛先の表示名があればそれで呼ぶ
+    const r3 = await service.ingest({ ...email({ from: 'dave@example.org', sourceRef: 'r3', subject: '雨漏りの件', anchors: { threadKey: 'x' } }), to: [{ channel: 'email', value: '600eaa70b7bd' }, { channel: 'email', value: 'id-named' }], toNames: [{ value: 'id-named', name: '原' }] });
+    const page3 = await service.threadPage('u_alice', (r3 as { threadId: string }).threadId);
+    const e3 = page3?.entries.find((e) => 'signal' in e && e.signal && e.signal.to.includes('原'));
+    expect(e3 && 'signal' in e3 ? e3.signal!.to : null).toEqual(['原', 'ほか 1 人']);
+    expect(JSON.stringify([page3?.entries, page3?.counterparts, page3?.assigneeNames])).not.toContain('600eaa70b7bd');
+
     expect(await service.threadPage('u_eve', threadId)).toBeNull();
     expect(await service.threadPage('entra_t_nobody', threadId)).toBeNull();
     expect((await service.directory()).user('entra_t_nobody')).toBeUndefined();

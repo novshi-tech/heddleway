@@ -72,6 +72,8 @@ export const SignalObserved = z.object({
   /** ソースが添えた送り主の表示名（メールの From の名前・Teams や LINE の表示名）。名寄せには使わず、画面の呼び方の手がかりだけ（0054） */
   fromName: z.string().max(200).optional(),
   to: z.array(AddressRef),
+  /** ソースが添えた宛先の表示名（アドレスの値 → 名前。Jira のメンション・担当者など）。fromName と同じく画面の呼び方の手がかりだけ（0054） */
+  toNames: z.array(z.object({ value: z.string(), name: z.string().max(200) })).max(100).optional(),
   subject: z.string().optional(),
   body: z.string(),
   anchors: Anchors.default({}),
