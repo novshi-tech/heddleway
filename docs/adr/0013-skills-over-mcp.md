@@ -28,6 +28,8 @@
 
 ## 残っていること
 
+- 2026-12-03、どのデプロイも `MCP_SKILLS` は off。主に使うのは claude.ai のチャットとクラウドの Claude Code で、どちらもまだスキルを読みに来ないので、対応してから NVT で上げ直す
+
 - スキルが届くのは、いまは Claude Code(ターミナルと、デスクトップのローカルのセッション、v2.1.331 以降)だけ。claude.ai のチャットのコネクタとクラウドのセッションは、まだスキルを読みに来ない。Team / Enterprise は組織の Owner が「Skills over MCP」を有効にする
 
 - スクリプト(`gw_request.py` など)は、コネクタで届いたスキルでは手元のファイルにならない。Claude Code と Cowork で、`resources/read` で読んだスクリプトをどう動かすかを確かめる。だめなら、公開の URL から落とすか、`api_get`・`api_request` に寄せる
