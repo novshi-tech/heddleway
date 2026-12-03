@@ -63,6 +63,19 @@ export function renderSuggestions(input: SuggestionsPageInput): { title: string;
     '<p class="now-sub">承認すると、あなたの操作として索引に入ります。エージェントの作業は、承認したあとエージェントが実行します。</p>',
   ];
   if (input.notice) parts.push(`<p class="notice" role="status">${esc(input.notice)}</p>`);
+  // 承認したエージェントの作業は上に出す。決めると画面を出し直して上に戻るので、実行を頼むボタンがいつも最初に見える
+  if (input.accepted.length > 0) {
+    const launch = input.agentLaunchUrl ? input.agentLaunchUrl.replace('{prompt}', encodeURIComponent(RUN_ACCEPTED_PROMPT)) : null;
+    parts.push(
+      `<h2>承認したエージェントの作業 <span class="count">${input.accepted.length}</span></h2>`,
+      `<ul class="list">${input.accepted
+        .map((s) => `<li><div class="row-main"><p class="row-title">${esc(actionLabel(s, titleOf))}</p><p class="row-sub">${topic(s)}</p></div></li>`)
+        .join('\n')}</ul>`,
+      launch ? `<p><a class="button" href="${esc(launch)}" rel="noopener noreferrer" target="_blank">エージェントに実行を頼む</a></p>` : '',
+      `<p class="hint">エージェントに次のように頼むと実行します。</p><p><textarea readonly rows="2">${esc(RUN_ACCEPTED_PROMPT)}</textarea></p>`,
+      input.open.length > 0 ? `<h2>決めていない提案 <span class="count">${input.open.length}</span></h2>` : '',
+    );
+  }
   if (input.open.length > 0) {
     const rows = input.open
       .map(
@@ -74,23 +87,13 @@ export function renderSuggestions(input: SuggestionsPageInput): { title: string;
           `</div><div class="row-actions"><button name="one" value="${esc(`accepted|${itemValue(s)}`)}">承認</button><button class="quiet" name="one" value="${esc(`declined|${itemValue(s)}`)}">却下</button></div></li>`,
       )
       .join('\n');
+    // まとめての操作は画面の下に留める（長い一覧でもスクロールせずに押せる）
     parts.push(
       `<form method="post" action="${esc(`${input.base}/suggestions`)}"><ul class="list">${rows}</ul>` +
-        `<div class="row-actions bulk-actions"><button name="decision" value="accepted">選んだものを承認</button><button class="quiet" name="decision" value="declined">選んだものを却下</button></div></form>`,
+        `<div class="row-actions bulk-actions bulk-sticky"><button name="decision" value="accepted">選んだものを承認</button><button class="quiet" name="decision" value="declined">選んだものを却下</button></div></form>`,
     );
   } else {
     parts.push('<p class="sec-empty">決めていない提案はありません。</p>');
-  }
-  if (input.accepted.length > 0) {
-    const launch = input.agentLaunchUrl ? input.agentLaunchUrl.replace('{prompt}', encodeURIComponent(RUN_ACCEPTED_PROMPT)) : null;
-    parts.push(
-      `<h2>承認したエージェントの作業 <span class="count">${input.accepted.length}</span></h2>`,
-      `<ul class="list">${input.accepted
-        .map((s) => `<li><div class="row-main"><p class="row-title">${esc(actionLabel(s, titleOf))}</p><p class="row-sub">${topic(s)}</p></div></li>`)
-        .join('\n')}</ul>`,
-      launch ? `<p><a class="button" href="${esc(launch)}" rel="noopener noreferrer" target="_blank">エージェントに実行を頼む</a></p>` : '',
-      `<p class="hint">エージェントに次のように頼むと実行します。</p><p><textarea readonly rows="2">${esc(RUN_ACCEPTED_PROMPT)}</textarea></p>`,
-    );
   }
   return { title: 'エージェントからの提案', body: `<div class="now">${parts.filter(Boolean).join('\n')}</div>` };
 }

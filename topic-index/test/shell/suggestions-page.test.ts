@@ -96,6 +96,9 @@ describe('提案の画面（0056）', () => {
     expect(html).toContain('<summary>中身を見る</summary>');
     expect(html).toContain(`href="https://claude.ai/new?q=${encodeURIComponent(RUN_ACCEPTED_PROMPT)}"`);
     expect(html).toContain('エージェントの作業: To Do を完了にする');
+    // 実行を頼むボタンは決めていない提案より上に、まとめての操作は画面の下に留める（決めたあとボタンを探さなくていい）
+    expect(html.indexOf('エージェントに実行を頼む')).toBeLessThan(html.indexOf('<form method="post"'));
+    expect(html).toContain('<div class="row-actions bulk-actions bulk-sticky">');
     // 設定がなければ、頼む文面だけ
     const plain = renderSuggestions({ base: '/f', open: [], accepted: [{ ...base, action: { kind: 'agent_task', summary: 'x' }, status: 'accepted' }], listNames: {}, now: NOW }).body;
     expect(plain).not.toContain('エージェントに実行を頼む');
@@ -165,6 +168,9 @@ describe('会話の中の提案の画面（MCP Apps。0056）', () => {
     const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
     expect(scripts).toHaveLength(1);
     expect(() => new Function(scripts[0]!)).not.toThrow();
+    // 決めた行はその場に残して畳み、結果と実行を頼むボタンはまとめての操作のそばに出す（一覧が縮んでボタンを見失わない）
+    expect(scripts[0]).toContain("status: 'gone'");
+    expect(scripts[0]).toContain("'この会話で実行を頼む ('");
     for (const s of ["'/suggestions'", "'/suggestions/resolve'", "'api_get'", "'api_request'", "'ui/initialize'", "'ui/message'", JSON.stringify(RUN_ACCEPTED_PROMPT)]) expect(scripts[0]).toContain(s);
   });
 });
