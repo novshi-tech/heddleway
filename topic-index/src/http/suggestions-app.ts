@@ -201,20 +201,21 @@ const SCRIPT = String.raw`
       const ul = el('ul', { class: 'list' });
       for (const r of rows) {
         const s = r.s;
+        const detail = s.action && s.action.kind === 'agent_task' && s.action.detail
+          ? el('details', {}, [el('summary', { text: '中身を見る' }), el('pre', { text: s.action.detail })]) : null;
         if (r.status !== 'open') {
           // 決めた行は同じ高さのまま薄くして残す（一覧の長さを変えない）。ボタンの場所に結果を出す
           ul.append(el('li', { class: 'decided' }, [
             el('p', { class: 'title' }, [el('span', { text: label(s, titles) })]),
             el('p', { class: 'sub', text: s.threadTitle }),
             el('p', { class: 'sub', text: s.reason + ' · ' + who(s) }),
+            detail,
             el('div', { class: 'actions' }, [el('span', { class: 'badge', text: DECIDED[r.status] || r.status })]),
           ]));
           continue;
         }
         const box = el('input', { type: 'checkbox', disabled: state.busy });
         checks.push([box, s]);
-        const detail = s.action && s.action.kind === 'agent_task' && s.action.detail
-          ? el('details', {}, [el('summary', { text: '中身を見る' }), el('pre', { text: s.action.detail })]) : null;
         ul.append(el('li', {}, [
           el('label', { class: 'title' }, [box, el('span', { text: label(s, titles) })]),
           el('p', { class: 'sub', text: s.threadTitle }),
@@ -240,7 +241,8 @@ const SCRIPT = String.raw`
         );
       }
       if (state.accepted.length > 0) buttons.push(runButton());
-      bulk.append(el('div', { class: 'actions' }, buttons));
+      if (open.length === 0) bulk.append(el('p', { class: 'hint', text: '決めていない提案はありません。' }));
+      if (buttons.length > 0) bulk.append(el('div', { class: 'actions' }, buttons));
       app.append(bulk);
     }
     if (rows.length === 0 && state.notice) app.append(el('p', { class: 'notice', role: 'status', text: state.notice }));
