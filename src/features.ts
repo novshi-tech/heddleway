@@ -32,6 +32,10 @@ export interface Feature {
     // Whether the page's root is the user's home (docs/adr/0011): `/` sends them there, and the
     // connections move to `/connections`. Absent or false keeps the connections at `/`.
     isHome?(userId: string): Promise<boolean>;
+    // A form posted from the page (POST under `/features/<name>/...`, same origin only; the topic index's 0056).
+    // The gateway checks the session and the origin and passes the form; the feature does the user's own
+    // operation and returns where to go next (a path under the root), or null when there is no such action.
+    action?(userId: string, page: { path: string; base: string; form: FormData }, ctx: ExecutionContext): Promise<{ location: string } | null>;
   };
   // Requests under `/api/<name>` arrive as `/api/...`, public ones under `/<name>` with the prefix removed.
   fetch(request: Request, ctx: ExecutionContext): Promise<Response>;

@@ -265,6 +265,23 @@ describe('fold', () => {
     // 保存済みのイベント（kind なし）は関連として読める
     expect(parseEvent({ ...draft('ThreadLinked', { a: 't1', b: 'm1', route: 'manual', actorUserId: 'u' }), seq: 1, at: T0 }).payload).toMatchObject({ kind: 'related' });
   });
+  it('H1 ThreadSuggested・SuggestionResolved（0056）は提案だけを書き、経過・更新時刻は動かさない。知らない提案の決着と同じ ID の提案は FoldError', () => {
+    const log = new EventLog();
+    log.push([observed('s1'), intoNew('s1', 't1')], T0);
+    const before = log.state().threads['t1']!;
+    log.push([draft('ThreadSuggested', { suggestionId: 'sg1', threadId: 't1', forUserId: 'u_alice', action: { kind: 'dismiss' }, reason: '済み', actorUserId: 'u_alice' })], T1);
+    log.push([draft('SuggestionResolved', { suggestionId: 'sg1', threadId: 't1', decision: 'declined', actorUserId: 'u_alice' })], T2);
+    const t = log.state().threads['t1']!;
+    expect(t.suggestions).toEqual([
+      { suggestionId: 'sg1', forUserId: 'u_alice', action: { kind: 'dismiss' }, reason: '済み', author: { kind: 'user' }, actorUserId: 'u_alice', at: T1, status: 'declined', resolvedAt: T2, resolvedBy: 'u_alice' },
+    ]);
+    expect({ ...t, suggestions: undefined }).toEqual({ ...before, suggestions: undefined });
+    expect(() => fold([...log.events, { ...draft('SuggestionResolved', { suggestionId: 'nope', threadId: 't1', decision: 'accepted', actorUserId: 'u' }), seq: 99, at: T2 } as DomainEvent])).toThrow(/unknown suggestion/);
+    expect(() =>
+      fold([...log.events, { ...draft('ThreadSuggested', { suggestionId: 'sg1', threadId: 't1', forUserId: 'u', action: { kind: 'claim' }, reason: 'x', actorUserId: 'u' }), seq: 99, at: T2 } as DomainEvent]),
+    ).toThrow(/already exists/);
+  });
+
   it('H4 OutboundRecorded（新しい送信）でシグナルができ、SignalThreaded で置かれる。返事期待が載り、ReplyOverdue で超過、相手の名指しを外して解消', () => {
     const log = new EventLog();
     log.push([observed('s1'), intoNew('s1', 't1')], T0);

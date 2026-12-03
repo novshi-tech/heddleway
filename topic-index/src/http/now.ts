@@ -30,6 +30,8 @@ export interface NowInput {
   /** いまの時刻（期限切れの判定と「何分前」に使う） */
   now: string;
   timeZone?: string;
+  /** 本人宛ての決めていない提案の数（0056）。あれば上に出す */
+  suggestions?: number;
 }
 
 export const esc = (s: unknown) =>
@@ -219,6 +221,7 @@ export function renderNow(input: NowInput): string {
   const more = (path: string, n: number) => `<a class="more" href="${link(path)}">${n} 件すべて見る</a>`;
 
   const parts = [tabs(input.base, 'now', `${at} 時点`)];
+  if (input.suggestions && input.suggestions > 0) parts.push(`<a class="alert" href="${link('suggestions')}">エージェントからの提案 <b>${input.suggestions}</b></a>`);
   if (overdue + today > 0) {
     const bits = [overdue > 0 ? `期限切れ <b>${overdue}</b>` : '', today > 0 ? `今日まで <b>${today}</b>` : ''].filter(Boolean).join(' · ');
     parts.push(`<a class="alert${overdue > 0 ? ' broken' : ''}" href="${link('mine')}">${bits}</a>`);
@@ -258,7 +261,7 @@ export function renderNow(input: NowInput): string {
     `<nav class="now-more">${line('awaiting', '返事待ち', s.awaiting.length, awaitingOverdue > 0 ? ` <span class="badge broken">期限切れ ${awaitingOverdue}</span>` : '')}${
       s.triage.length > 0 ? line('triage', '割当待ち', s.triage.length) : ''
     }</nav>`,
-    '<p class="hint">担当する・目を通した(アテンションを外す)などは、エージェント(Claude など)に頼みます。</p>',
+    '<p class="hint">担当する・目を通した・片付けるは、トピックを開いた画面でできます。まとめて片付けたいときは、エージェント(Claude など)に提案を頼むと、ここで承認できます。</p>',
   );
   return `<div class="now">${parts.join('\n')}</div>`;
 }
@@ -323,7 +326,22 @@ export interface ThreadPageInput {
   timeZone?: string;
   /** 元のアプリで開くリンク（Jira 以外。LINE なら受け口の会話の画面。0054・0055） */
   sourceLink?: { href: string; label: string } | null;
+  /** 画面からできる本人の操作（0056。今できるものだけ） */
+  actions?: ThreadAction[];
+  /** 直前の操作の結果 */
+  notice?: string | null;
 }
+
+/** 詳細の画面の 1 タップの操作（0056） */
+export type ThreadAction = 'claim' | 'release' | 'acknowledge' | 'dismiss' | 'reopen';
+
+export const THREAD_ACTION_LABEL: Record<ThreadAction, string> = {
+  claim: '担当する',
+  release: '担当を外れる',
+  acknowledge: '目を通した',
+  dismiss: '片付ける',
+  reopen: '再開する',
+};
 
 const BODY_SHOWN = 600;
 
@@ -381,14 +399,20 @@ export function renderThread(input: ThreadPageInput): string {
   const parts = [
     `<a class="back" href="${esc(input.base)}">← 今やること</a>`,
     `<h1>${esc(t.title)}</h1>`,
+    input.notice ? `<p class="notice" role="status">${esc(input.notice)}</p>` : '',
     badges.length > 0 ? `<p class="badges">${badges.join(' ')}</p>` : '',
+    input.actions && input.actions.length > 0
+      ? `<form method="post" action="${esc(`${input.base}/threads/${encodeURIComponent(t.id)}`)}" class="row-actions">${input.actions
+          .map((a) => `<button${a === 'dismiss' || a === 'release' ? ' class="quiet"' : ''} name="op" value="${a}">${THREAD_ACTION_LABEL[a]}</button>`)
+          .join('')}</form>`
+      : '',
     `<ul class="facts">${facts.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`,
     link ? `<p><a class="button quiet" href="${esc(link.href)}" rel="noopener noreferrer" target="_blank">${esc(link.label)}</a></p>` : '',
     linkedSection('同じ話題', input.linked.filter((l) => l.same)),
     linkedSection('関連づけたトピック', input.linked.filter((l) => !l.same)),
     '<h2>経過</h2>',
     input.entries.length > 0 ? `<ol class="timeline">${[...input.entries].reverse().map(entry).join('\n')}</ol>` : '<p class="empty">まだ何もありません。</p>',
-    '<p class="hint">新しいものが上です。返信・担当・アテンションを外すなどの操作は、エージェント(Claude など)に頼んでください。</p>',
+    '<p class="hint">新しいものが上です。返信やタスクの完了などは、エージェント(Claude など)に頼んでください。</p>',
   ]
     .filter(Boolean)
     .join('\n');

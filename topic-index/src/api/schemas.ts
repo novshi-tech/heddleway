@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AddressRef, Anchors, Author, Channel, FileRef, MirrorFields } from '../domain';
+import { AddressRef, Anchors, Author, Channel, FileRef, MirrorFields, SuggestedAction } from '../domain';
 
 // HTTP API の入力スキーマ。キーはツール定義に合わせて snake_case。
 // ツールの一覧は計画 v2 の「スタンド接続」の表（ステップ 5）。スキルの API の表と合わせる
@@ -217,3 +217,41 @@ export const ConnectJiraBody = z.object({
   site: z.string().min(1).optional(),
   project: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional(),
 });
+
+// ---- エージェントの提案と本人の承認（0056 の決定 3） ----
+
+/** 提案の中身（REST の形。thread_id は snake_case） */
+const SuggestedActionBody = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('dismiss') }),
+  z.object({ kind: z.literal('claim') }),
+  z.object({ kind: z.literal('acknowledge') }),
+  z.object({ kind: z.literal('link_same'), thread_id: z.string() }),
+  z.object({ kind: z.literal('agent_task'), summary: z.string(), detail: z.string().optional() }),
+]);
+
+export function toSuggestedAction(a: z.infer<typeof SuggestedActionBody>): SuggestedAction {
+  return SuggestedAction.parse(a.kind === 'link_same' ? { kind: 'link_same', otherThreadId: a.thread_id } : a);
+}
+
+/** 提案をまとめて作る（本人宛て）。author はエージェントの印 */
+export const SuggestBody = z.object({
+  items: z
+    .array(z.object({ thread_id: z.string(), action: SuggestedActionBody, reason: z.string() }))
+    .min(1)
+    .max(100),
+  author: Author.optional(),
+});
+
+export const ListSuggestionsQuery = z.object({ status: z.enum(['open', 'accepted', 'declined', 'done']).default('open') });
+
+/** 提案をまとめて決める。承認した索引の操作は本人の操作として入る */
+export const ResolveSuggestionsBody = z.object({
+  items: z
+    .array(z.object({ thread_id: z.string(), suggestion_id: z.string() }))
+    .min(1)
+    .max(100),
+  decision: z.enum(['accepted', 'declined']),
+});
+
+/** エージェントの作業を実行したら閉じる */
+export const CompleteSuggestionBody = z.object({ thread_id: z.string(), result: z.string().max(2000).optional() });

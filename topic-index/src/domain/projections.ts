@@ -1,4 +1,4 @@
-import type { AddressRef, Anchors, Author, FileRef, LinkKind, LinkRoute, MirrorFields, ThreadedBy } from './events';
+import type { AddressRef, Anchors, Author, FileRef, LinkKind, LinkRoute, MirrorFields, SuggestedAction, ThreadedBy } from './events';
 import type { Channel } from './entities';
 
 /** スレッドのログの位置（時刻・seq の順。sortLog と同じ） */
@@ -115,6 +115,21 @@ export interface SourceState {
   due: string | null;
 }
 
+/** エージェントの提案と、その決着（0056 の決定 2） */
+export interface Suggestion {
+  suggestionId: string;
+  forUserId: string;
+  action: SuggestedAction;
+  reason: string;
+  author: Author;
+  actorUserId: string;
+  at: string;
+  status: 'open' | 'accepted' | 'declined' | 'done';
+  resolvedAt?: string;
+  resolvedBy?: string;
+  result?: string;
+}
+
 /** 他のスレッドへの辺（無向）。両端のスレッドに同じものが載る */
 export interface ThreadLink {
   threadId: string;
@@ -135,6 +150,8 @@ export interface Thread extends CommState {
   log: ThreadLogEntry[];
   /** 結んだスレッド（threadId 順） */
   links: ThreadLink[];
+  /** エージェントの提案（0056）。承認する本人にだけ見せる（クエリ層）。今までの投影には無い */
+  suggestions?: Suggestion[];
   /** ソースの状態の写し（ThreadMirrored）。写しを受けたことがなければ null。完了は closedAtSource、件名は title に入る */
   source: SourceState | null;
   /** 写しのソースの区切り（課題キー）。写しでできたスレッドを課題キーで引くため */

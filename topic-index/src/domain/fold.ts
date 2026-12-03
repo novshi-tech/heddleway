@@ -121,6 +121,28 @@ function apply(s: Projections, e: DomainEvent, c: Changes): void {
       recompute(s, t, e.at, c);
       return;
     }
+    case 'ThreadSuggested': {
+      // 提案は本人にだけ見せる下書き。経過・更新時刻・担当・名指しは動かさない（0056）
+      const p = e.payload;
+      const t = mustThread(s, p.threadId);
+      const list = (t.suggestions ??= []);
+      if (list.some((x) => x.suggestionId === p.suggestionId)) throw new FoldError(`suggestion ${p.suggestionId} already exists`);
+      list.push({ suggestionId: p.suggestionId, forUserId: p.forUserId, action: p.action, reason: p.reason, author: p.author, actorUserId: p.actorUserId, at: e.at, status: 'open' });
+      c.threads.add(t.id);
+      return;
+    }
+    case 'SuggestionResolved': {
+      const p = e.payload;
+      const t = mustThread(s, p.threadId);
+      const x = t.suggestions?.find((y) => y.suggestionId === p.suggestionId);
+      if (!x) throw new FoldError(`unknown suggestion ${p.suggestionId} in thread ${t.id}`);
+      x.status = p.decision;
+      x.resolvedAt = e.at;
+      x.resolvedBy = p.actorUserId;
+      if (p.result !== undefined) x.result = p.result;
+      c.threads.add(t.id);
+      return;
+    }
     case 'ThreadNoted': {
       const p = e.payload;
       const t = mustThread(s, p.threadId);

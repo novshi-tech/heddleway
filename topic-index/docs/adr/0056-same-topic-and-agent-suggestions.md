@@ -70,3 +70,12 @@
 - REST: `GET /threads?group=same`(省略すればまとめない)、`POST /threads/{id}/links` の `kind`
 - 画面: 今やることは `group` でまとめ、行に「同じ話題 +N」。参加中のリストはリストごとに数えるのでまとめない。詳細は「同じ話題」と「関連づけたトピック」を分け、経過の結んだ先のバッジも「同じ話題」と出す
 - スキル: link_threads の `kind`、list_threads の `group=same` と `same`、「同じ話題が 2 つに見える」の手順(heddleway 0.36.0)
+
+### 決定 2・3(2026-12-03)
+
+- イベント `ThreadSuggested`(中身は `SuggestedAction`: `dismiss`・`claim`・`acknowledge`・`link_same`・`agent_task`)と `SuggestionResolved`(`accepted`・`declined`・`done`)。投影はスレッドの `suggestions`(今までの投影には無い)。経過・更新時刻・担当・名指しは動かさない
+- コア(`src/domain/suggestions.ts`): 提案は書き手の本人宛て。索引の操作は、今できない・もう済んでいるものを作るときに断る(コアの操作を試す)。承認は同じ書き込みでその操作を本人の操作として入れ、今できないものは `failed` で残してほかは止めない。`agent_task` の `done` は承認済みだけ
+- REST: `POST /suggestions`(まとめて作る)・`GET /suggestions?status=`・`POST /suggestions/resolve`(`items: [{thread_id, suggestion_id}]`。提案の ID だけではスレッドを引けないので、トピックの ID と組で送る)・`POST /suggestions/{id}/done`
+- 画面(PWA): 今やることに「エージェントからの提案 N」、提案の画面(`/suggestions`。行ごとの承認・却下と、選んでまとめて。フォームの POST でスクリプトなし)、承認済みのエージェントの作業と頼む文面。ゲートウェイに、機能の画面からのフォームの POST(`Feature.userPage.action`。同じオリジンとサインインを確かめ、303 で機能の画面に戻す)を足した
+- 未決 2 は、詳細の画面の 1 タップの操作(担当する・担当を外れる・目を通した・片付ける・再開する)として同じ PR で入れた。出すのはコアの操作を試して今できるものだけ。片付けの理由は「画面から片付けた」
+- 決定 4: 「エージェントに実行を頼む」の行き先はゲートウェイの設定 `TOPIC_INDEX_AGENT_URL`(`https://` で `{prompt}` を含むものだけ。例 `https://claude.ai/new?q={prompt}`)。なければ頼む文面だけ出す。Webhook はまだ

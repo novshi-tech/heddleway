@@ -273,6 +273,10 @@ LINE 公式アカウントは、アカウント 1 つを 1 つの**共有リス�
 | unlink_threads | `POST /threads/{thread_id}/unlink` | `{"thread_id", "reason"?}` | `get_thread` と同じ |
 | dismiss_thread | `POST /threads/{thread_id}/dismiss` | `{"reason"}`(必須)。割当待ちなどから片付ける。To Do / Google Tasks のタスクは `invalid`(そのアプリで完了にする)。ただし、外したリストのタスク(リストを消した・もう使わない)は片付けられる。リストがソースで消えたときは、見回りが写しを閉じる(`closedAtSource`) | `get_thread` と同じ |
 | reopen_thread | `POST /threads/{thread_id}/reopen` | `{"reason"?}`。片付けたトピックを再開する。To Do / Google Tasks のタスクは `invalid`(そのアプリで再開する) | `get_thread` と同じ |
+| suggest | `POST /suggestions` | `{"items": [{"thread_id", "action", "reason"}], "author"?}`(100 件まで)。`action` は `{"kind": "dismiss"}`(片付ける)・`{"kind": "claim"}`(担当する)・`{"kind": "acknowledge"}`(目を通した)・`{"kind": "link_same", "thread_id"}`(同じ話題として結ぶ)・`{"kind": "agent_task", "summary", "detail"?}`(エージェントの作業。`detail` はそれだけで実行できる中身: 送るなら宛先と文面の全文)。`reason` は人が承認を決めるための理由。`author` はエージェントの印(`{"kind": "agent", "name": "Claude"}`) | `{"suggestionIds": [...]}`(同じ中身の開いた提案があればその ID)。提案は本人にだけ見え、トピックの経過・担当は動かさない。今できない・もう済んでいる索引の操作は 400(タスクの片付けは `agent_task` で) |
+| list_suggestions | `GET /suggestions` | `-q status=open\|accepted\|declined\|done`(既定 `open`) | 本人宛ての提案 `[{suggestionId, threadId, threadTitle, dataSourceId, action, reason, author, at, status, result?}]`(新しい順。開いているトピックのものだけ) |
+| resolve_suggestions | `POST /suggestions/resolve` | `{"items": [{"thread_id", "suggestion_id"}], "decision": "accepted"\|"declined"}` | `{"outcomes": [{threadId, suggestionId, status, error?}]}`。承認した索引の操作は本人の操作として入る。今できないものは `failed`、決着済みは `skipped` |
+| complete_suggestion | `POST /suggestions/{suggestion_id}/done` | `{"thread_id", "result"?}` | 承認済みのエージェントの作業を実行したら閉じる |
 | retitle_thread | `POST /threads/{thread_id}/title` | `{"title", "reason"?}`(`title` は 200 字まで)。トピックの件名を変える。共有リストのトピックはメンバー全員の表示が変わる。Jira・To Do・Google Tasks など、ソースから写した件名は `invalid`(そのアプリで変える) | `get_thread` と同じ |
 | move_signal | `POST /signals/{signal_id}/move` | `{"thread_id"}` か `{"new_thread_title"}` のどちらか、`"reason"`(必須)。メッセージを別のトピックか新しいトピックへ移す | 移した先のトピック(`get_thread` と同じ) |
 | record_sent | `POST /sent` | 下の「送信の記録」 | 送ったメッセージの入ったトピック(`get_thread` と同じ) |
@@ -342,7 +346,7 @@ LINE 公式アカウントは、アカウント 1 つを 1 つの**共有リス�
 
 ## よくある流れ
 
-1. 「今日やることは?」「自分のタスクを見せて」: `GET /threads -q filter=my_turn`(自分の担当とアテンション)と `filter=mine`(自分の To Do / Google Tasks のタスク)。`myTurn` で理由(担当・アテンション・リスト宛て)を添えて見せる。アテンションだけのものは本文を読んで、タスクか FYI かを分けて伝え、FYI と決まったものはユーザーに確かめて `acknowledge` で外す。タスクと決まったものは、担当するか To Do / Google Tasks のタスクにするかをユーザーと決める。割当待ちは `filter=triage`、返事待ちは `filter=awaiting`、期限超過は `filter=overdue`。前回から何が動いたかは `-q since=<前回見た時刻>`。一覧は会話の中で流れていくので、答えの終わりに、いつでも見返せる画面 `<ゲートウェイ>/features/topic-index`(「今やること」。担当・タスク・アテンション・返事待ち・割当待ちと、各トピックの経過を本人の目線で見られる。参照だけ)を一言添える
+1. 「今日やることは?」「自分のタスクを見せて」: `GET /threads -q filter=my_turn`(自分の担当とアテンション)と `filter=mine`(自分の To Do / Google Tasks のタスク)。`myTurn` で理由(担当・アテンション・リスト宛て)を添えて見せる。アテンションだけのものは本文を読んで、タスクか FYI かを分けて伝え、FYI と決まったものはユーザーに確かめて `acknowledge` で外す。タスクと決まったものは、担当するか To Do / Google Tasks のタスクにするかをユーザーと決める。割当待ちは `filter=triage`、返事待ちは `filter=awaiting`、期限超過は `filter=overdue`。前回から何が動いたかは `-q since=<前回見た時刻>`。一覧は会話の中で流れていくので、答えの終わりに、いつでも見返せる画面 `<ゲートウェイ>/features/topic-index`(「今やること」。担当・タスク・アテンション・返事待ち・割当待ちと、各トピックの経過を本人の目線で見られる。トピックの画面で担当する・目を通した・片付けるもできる)を一言添える
 2. 「この件は私が担当する」: `POST /threads/{id}/claim`(Jira などはソースで担当者を変える)。引き継ぐなら `{"user_id": "..."}`、手放すなら `{"user_id": null}`
 3. 「この課題に着手する」: 上の「To Do / Google Tasks のタスクで追う」。To Do / Google Tasks のタスクを作る → `POST /sent` で記録して元のトピックと結ぶ → (チームに見せるなら)元のトピックを `claim`。以後、外に出したものは `source_thread_id` に To Do / Google Tasks のタスクのトピックを入れて記録し、経過はそのトピックにメモする
 4. 「この件をまとめて追いたい」: To Do / Google Tasks のタスクを作って `POST /sent` で記録する → `GET /threads/{id}` の `linkCandidates`(結ぶ候補)と、ユーザーの話から関係するトピックを選ぶ → `POST /threads/{タスクのトピックの id}/links`。LINE のトピック 1 つだけで済むなら、To Do に作らず担当するだけでよい。自分のメールのトピック 1 つなら、そこにメモを書くだけでよい
@@ -353,3 +357,5 @@ LINE 公式アカウントは、アカウント 1 つを 1 つの**共有リス�
 9. 「振り分けが違う」: `POST /signals/{signal_id}/move`(メッセージを既存のトピックか新しいトピックへ移す)。違うトピックと結んだら `unlink`
 10. 「これ課題にして」: 起票の内容(要約・説明・担当者)をユーザーに確認 → jira スキルで起票 → **すぐ `POST /sent`**(`sent_ref` と `anchors.thread_key` に課題キー、`source_thread_id` に元のトピック)。ステータスや担当者を変えたいときは jira スキルで Jira を直接変える
 11. 「同じ話題が 2 つに見える」(メールと、それを起票した課題など、別のリストの同じ話題): ユーザーに確かめてから `POST /threads/{id}/links` に `"kind": "same"` で結ぶ。片付けない(それぞれのリストのメンバーには、自分の読めるほうが見えている)。結んだ相手が違えば `unlink`
+12. 「片付けていいものを挙げて」「整理して」: `filter=my_turn` や `filter=triage` を読み、片付けてよさそうなもの・同じ話題に見えるもの・エージェントが代わりにできる作業を選んで、理由を付けて `POST /suggestions` で提案する(1 つずつ聞かない)。答えでは件数と、`<ゲートウェイ>/features/topic-index/suggestions`(提案の画面。スマホでまとめて承認できる)か、この会話で承認できることを伝える。会話で決めたいと言われたら、一覧を見せて `POST /suggestions/resolve`
+13. 「承認したものを実行して」「承認した提案を実行して」: `GET /suggestions?status=accepted` のうち `action.kind` が `agent_task` のものを、`detail` のとおりに実行する(送信・起票は今までどおり送信のスキルで送り、すぐ `POST /sent`)。中身が足りず判断が要るものは実行せずにユーザーに聞く。実行したら `POST /suggestions/{id}/done` に結果の一言。提案を作った会話の文脈はない前提で、`detail` だけで動く

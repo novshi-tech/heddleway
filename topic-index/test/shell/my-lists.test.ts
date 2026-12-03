@@ -93,7 +93,7 @@ describe('参加中のリストの画面（0048）', () => {
     expect(alice.threads.length).toBeGreaterThan(0);
 
     const stranger = await service.myLists('entra_t_nobody');
-    expect(stranger).toEqual({ name: '', lists: [], threads: [] });
+    expect(stranger).toEqual({ name: '', lists: [], threads: [], suggestions: 0 });
     expect((await service.directory()).user('entra_t_nobody')).toBeUndefined();
   });
 

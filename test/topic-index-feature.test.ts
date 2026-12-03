@@ -223,6 +223,24 @@ describe("The topic index on", () => {
     expect(got).toMatchObject({ status: 200, service: "topic-index" });
   });
 
+  it("passes forms posted from the user's pages to the feature, same origin and signed in only, and answers 303 to the feature's page (the topic index's 0056)", async () => {
+    const cookie = await sessionCookie(bob);
+    const post = (path: string, headers: Record<string, string>) =>
+      call(on, path, { method: "POST", headers: { ...headers, "content-type": "application/x-www-form-urlencoded" }, body: "decision=accepted&item=thr_1%7Csug_1" });
+    expect((await post("/features/topic-index/suggestions", { cookie })).status).toBe(403);
+    expect((await post("/features/topic-index/suggestions", { cookie, origin: "https://evil.example" })).status).toBe(403);
+    expect((await post("/features/topic-index/suggestions", { origin })).headers.get("location")).toBe("/login");
+    const ok = await post("/features/topic-index/suggestions", { cookie, origin });
+    expect(ok.status).toBe(303);
+    expect(ok.headers.get("location")).toBe("/features/topic-index/suggestions");
+    const op = await post("/features/topic-index/threads/thr_nope", { cookie, origin });
+    expect(op.status).toBe(303);
+    expect(op.headers.get("location")).toBe("/features/topic-index/threads/thr_nope");
+    // Paths the feature has no action for, and features without a page, are not found; consent and disable keep their own routes.
+    expect((await post("/features/topic-index/lists", { cookie, origin })).status).toBe(404);
+    expect((await post("/features/nothing/x", { cookie, origin })).status).toBe(404);
+  });
+
   it("can be turned off from the home page", async () => {
     await vaultFor(env, bob).setConsent("topic-index", true);
     const cookie = await sessionCookie(bob);
