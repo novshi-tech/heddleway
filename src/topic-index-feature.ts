@@ -1,4 +1,4 @@
-import { createTopicIndex, type TopicIndexConfig } from "../topic-index/src/feature";
+import { createTopicIndex, suggestionsAppHtml, type TopicIndexConfig } from "../topic-index/src/feature";
 import { GRAPH_SCOPE } from "../topic-index/src/connectors/graph/scope";
 import { JIRA_SCOPE } from "../topic-index/src/connectors/jira/api";
 import { GMAIL_SCOPE } from "../topic-index/src/connectors/gmail/scope";
@@ -120,6 +120,17 @@ export function topicIndexFeature(env: Env): Feature | null {
       render: (userId, page, ctx) => topicIndex.userPage(userId, page, ctx),
       isHome: (userId) => topicIndex.isHome(userId),
       action: (userId, page, ctx) => topicIndex.userAction(userId, page, ctx),
+    },
+    // The suggestions as a view in the agent's conversation (the topic index's 0056, docs/adr/0012). The same
+    // decisions are on the suggestions page under /features/topic-index/suggestions.
+    mcpView: {
+      tool: "topic_index_suggestions",
+      title: "トピック索引の提案",
+      description:
+        "Shows the user's open suggestions in the topic index (made with POST /suggestions) so that the user approves or declines them. " +
+        "Call it after making suggestions when the user wants to decide in this conversation.",
+      path: "/suggestions",
+      html: suggestionsAppHtml(),
     },
     fetch: (request, ctx) => topicIndex.fetch(request, ctx),
     scheduled: (_controller, ctx) => topicIndex.scheduled(ctx),

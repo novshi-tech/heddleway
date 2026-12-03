@@ -223,6 +223,29 @@ describe("The topic index on", () => {
     expect(got).toMatchObject({ status: 200, service: "topic-index" });
   });
 
+  it("offers the suggestions as an MCP Apps view: one read-only tool linked to a ui:// resource, reading GET /suggestions (docs/adr/0012, the topic index's 0056)", async () => {
+    const server = buildServer(on, { userId: bob, name: bob }, createExecutionContext());
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const client = new Client({ name: "test", version: "0" });
+    await client.connect(clientTransport);
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === "topic_index_suggestions");
+    const uri = "ui://heddleway/topic-index/topic_index_suggestions";
+    expect(tool?._meta).toEqual({ ui: { resourceUri: uri } });
+    expect(tool?.annotations).toMatchObject({ readOnlyHint: true });
+    expect(tool?.description).toContain(`"Acme"`);
+    const read = await client.readResource({ uri });
+    expect(read.contents[0]).toMatchObject({ uri, mimeType: "text/html;profile=mcp-app" });
+    const html = (read.contents[0] as { text: string }).text;
+    expect(html).toContain("ui/initialize");
+    expect(html).toContain('"identity:topic-index"');
+    expect(html).not.toMatch(/<script[^>]+src=/);
+    await vaultFor(env, bob).setConsent("topic-index", true);
+    const got = JSON.parse((await client.callTool({ name: "topic_index_suggestions", arguments: {} }) as { content: { text: string }[] }).content[0].text);
+    expect(got).toMatchObject({ status: 200, service: "topic-index", body: [] });
+  });
+
   it("passes forms posted from the user's pages to the feature, same origin and signed in only, and answers 303 to the feature's page (the topic index's 0056)", async () => {
     const cookie = await sessionCookie(bob);
     const post = (path: string, headers: Record<string, string>) =>

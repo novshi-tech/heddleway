@@ -26,6 +26,9 @@ function error(message: string) {
   return { content: [{ type: "text" as const, text: message }], isError: true };
 }
 
+// MCP Apps (SEP-1865): the media type of a view resource.
+const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
+
 const IDP_NAMES: Record<string, string> = { entra: "Microsoft Entra ID", google: "Google Workspace" };
 
 // One deployment serves one organization, and gateways of several organizations may be
@@ -269,6 +272,33 @@ export function buildServer(env: Env, props: McpProps, ctx: ExecutionContext): M
     },
     async ({ method, ...args }) => runCall(method, args),
   );
+
+  // Views of features for MCP Apps hosts (docs/adr/0012). The tool reads like api_get; the view calls
+  // api_get / api_request itself, so it has no route of its own into the feature.
+  for (const f of features(env)) {
+    const view = f.mcpView;
+    if (!view) continue;
+    const resourceUri = `ui://heddleway/${f.name}/${view.tool}`;
+    server.registerResource(
+      `${f.name}-${view.tool}`,
+      resourceUri,
+      { title: view.title, mimeType: MCP_APP_MIME_TYPE },
+      async () => ({ contents: [{ uri: resourceUri, mimeType: MCP_APP_MIME_TYPE, text: view.html, _meta: { ui: { prefersBorder: true } } }] }),
+    );
+    server.registerTool(
+      view.tool,
+      {
+        title: view.title,
+        description:
+          `${view.description} Reads ${f.displayName} of the API gateway of "${organization}" for the signed-in user. ` +
+          "Hosts that support MCP Apps show it as a view where the user decides; elsewhere the JSON comes back as text.",
+        inputSchema: {},
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        _meta: { ui: { resourceUri } },
+      },
+      async () => runCall("GET", { credential_id: identityCredentialId(f.name), path: view.path }),
+    );
+  }
 
   return server;
 }

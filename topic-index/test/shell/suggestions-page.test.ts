@@ -5,6 +5,7 @@ import { createTopicIndex } from '../../src/feature';
 import { D1MasterStore, type Db } from '../../src/store/d1';
 import { renderNow, renderThread, type PageList } from '../../src/http/now';
 import { parseItemValue, renderSuggestions, RUN_ACCEPTED_PROMPT } from '../../src/http/suggestions-page';
+import { suggestionsAppHtml } from '../../src/http/suggestions-app';
 import { makeService } from '../helpers/service';
 import { answer, email, seed } from '../helpers/world';
 
@@ -153,5 +154,17 @@ describe('画面のフォーム（userAction。0056）', () => {
     // 提案の画面
     const pageHtml = await handlers.userPage('u_alice', { path: 'suggestions', base }, ctx);
     expect(pageHtml?.title).toBe('エージェントからの提案');
+  });
+});
+
+describe('会話の中の提案の画面（MCP Apps。0056）', () => {
+  it('H3 画面の HTML は自分の中で完結し（外のスクリプトなし）、スクリプトは読める。同じ REST をゲートウェイのツールで呼ぶ', () => {
+    const html = suggestionsAppHtml();
+    expect(html).not.toMatch(/<script[^>]+src=/);
+    expect(html).not.toMatch(/https?:\/\//);
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
+    expect(scripts).toHaveLength(1);
+    expect(() => new Function(scripts[0]!)).not.toThrow();
+    for (const s of ["'/suggestions'", "'/suggestions/resolve'", "'api_get'", "'api_request'", "'ui/initialize'", "'ui/message'", JSON.stringify(RUN_ACCEPTED_PROMPT)]) expect(scripts[0]).toContain(s);
   });
 });

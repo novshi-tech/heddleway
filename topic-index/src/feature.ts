@@ -465,3 +465,4 @@ async function ignoreDomainError(p: Promise<unknown>): Promise<void> {
     console.warn(JSON.stringify({ msg: 'user_action_refused', code: err.code, message: err.message }));
   }
 }
+export { suggestionsAppHtml } from './http/suggestions-app';

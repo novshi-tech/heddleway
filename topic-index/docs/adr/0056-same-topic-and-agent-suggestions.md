@@ -79,3 +79,4 @@
 - 画面(PWA): 今やることに「エージェントからの提案 N」、提案の画面(`/suggestions`。行ごとの承認・却下と、選んでまとめて。フォームの POST でスクリプトなし)、承認済みのエージェントの作業と頼む文面。ゲートウェイに、機能の画面からのフォームの POST(`Feature.userPage.action`。同じオリジンとサインインを確かめ、303 で機能の画面に戻す)を足した
 - 未決 2 は、詳細の画面の 1 タップの操作(担当する・担当を外れる・目を通した・片付ける・再開する)として同じ PR で入れた。出すのはコアの操作を試して今できるものだけ。片付けの理由は「画面から片付けた」
 - 決定 4: 「エージェントに実行を頼む」の行き先はゲートウェイの設定 `TOPIC_INDEX_AGENT_URL`(`https://` で `{prompt}` を含むものだけ。例 `https://claude.ai/new?q={prompt}`)。なければ頼む文面だけ出す。Webhook はまだ
+- MCP Apps: ゲートウェイの [0012](../../../docs/adr/0012-feature-views-for-mcp-apps.md)。ゲートウェイの MCP にツール `topic_index_suggestions`(読むだけ。`GET /suggestions`)と画面(`ui://heddleway/topic-index/topic_index_suggestions`)。画面の HTML は本体の `src/http/suggestions-app.ts` が持ち、`api_get` / `api_request` で同じ REST を呼ぶ。承認済みのエージェントの作業は「この会話で実行を頼む」(`ui/message` で頼む文面を送る)
