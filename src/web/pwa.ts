@@ -88,13 +88,12 @@ document.addEventListener("click", (event) => {
 // Forms that post in place (docs/adr/0014). A form marked data-async is sent with fetch instead of
 // reloading the page: the rows it decides ([data-key]: the row of the pressed button, or the rows
 // whose checkbox is ticked) disappear at once, the posts go out one after another in the background,
-// and a failure brings the rows back. When nothing is left to send, the page is fetched again
-// (through the worker, which also refreshes its copy). Without this script the form posts as usual.
+// and a failure brings the rows back. When nothing is left to send, the page is fetched again and
+// kept as the worker's copy. Without this script the form posts as usual.
 (() => {
   const queue = [];
   const done = new Set();
   let busy = false;
-  let fresh = false;
   let idle = null;
   let toast = null;
   const here = () => location.href.split("#")[0];
@@ -115,6 +114,7 @@ document.addEventListener("click", (event) => {
     toast.classList.toggle("error", !!error);
     toast.hidden = !text;
   }
+  const ticked = () => !!document.querySelector("form[data-async] input[type=checkbox]:checked");
   function recount() {
     for (const count of document.querySelectorAll("[data-count-for]")) {
       const list = document.getElementById(count.getAttribute("data-count-for"));
@@ -137,26 +137,27 @@ document.addEventListener("click", (event) => {
   // Ask for the server's view. Not while the user is ticking rows for a bulk decision: the swap would clear the ticks.
   async function settle() {
     if (busy || queue.length > 0) return;
-    if (document.querySelector("form[data-async] input[type=checkbox]:checked")) {
+    if (ticked()) {
       idle = setTimeout(settle, 1200);
       return;
     }
-    fresh = true;
-    const worker = navigator.serviceWorker && navigator.serviceWorker.controller;
-    if (worker) {
-      worker.postMessage({ type: "refresh", url: here() });
-      return;
-    }
-    // Not served by the worker yet (the first visit): fetch the page and swap it in the same way.
+    // Fetch the page itself rather than through the worker: this response is known to come after the
+    // last post, so only it may clear the decided rows. Keep it as the worker's copy too.
     try {
-      const response = await fetch(here(), { credentials: "same-origin", cache: "no-store", redirect: "manual" });
-      if (!response.ok) return;
-      const page = new DOMParser().parseFromString(await response.text(), "text/html");
+      const url = here();
+      const response = await fetch(url, { credentials: "same-origin", cache: "no-store", redirect: "manual" });
+      if (!response.ok || !(response.headers.get("content-type") || "").startsWith("text/html")) return;
+      const text = await response.clone().text();
+      if ("caches" in window) caches.open(${JSON.stringify(CACHE)}).then((cache) => cache.put(url, response)).catch(() => {});
+      const page = new DOMParser().parseFromString(text, "text/html");
       const body = page.querySelector("main");
       const main = document.querySelector("main");
-      if (!body || !main || busy || queue.length > 0) return;
+      if (!body || !main || busy || queue.length > 0 || ticked()) return;
       main.replaceChildren(...body.childNodes);
-      document.dispatchEvent(new Event("pwa:updated"));
+      // A decided row the server still shows was not decided after all (it changed meanwhile): show it.
+      // The rest stay remembered, so an older copy from the worker cannot bring them back.
+      for (const row of main.querySelectorAll("[data-key]")) done.delete(row.getAttribute("data-key"));
+      recount();
     } catch {}
   }
   async function pump() {
@@ -190,6 +191,12 @@ document.addEventListener("click", (event) => {
       else say("保存できませんでした。もう一度押してください。", true);
       return;
     }
+    // The item may now be back in the other list (an approval cancelled): only this side stays decided.
+    for (const key of job.keys) {
+      const [side, ...rest] = key.split(":");
+      const other = side === "open" ? "accepted" : side === "accepted" ? "open" : null;
+      if (other) done.delete(other + ":" + rest.join(":"));
+    }
     status();
     pump();
   }
@@ -214,21 +221,12 @@ document.addEventListener("click", (event) => {
     for (const row of rows) for (const box of row.querySelectorAll("input[type=checkbox]")) box.checked = false;
     hide(new Set(keys));
     clearTimeout(idle);
-    fresh = false;
     queue.push({ action: form.action, body, keys });
     status();
     pump();
   });
-  // A fresh page from the worker: keep decided rows hidden until the server's view includes them.
-  document.addEventListener("pwa:updated", () => {
-    if (fresh && !busy && queue.length === 0) {
-      fresh = false;
-      done.clear();
-      recount();
-      return;
-    }
-    hide(done);
-  });
+  // A page from the worker (opened again, back to the front): it may predate the last post, so keep decided rows hidden.
+  document.addEventListener("pwa:updated", () => hide(done));
 })();
 
 if ("serviceWorker" in navigator) {
@@ -242,6 +240,8 @@ if ("serviceWorker" in navigator) {
     const main = document.querySelector("main");
     if (!main) return;
     if (data.type === "updated" && data.url === here()) {
+      // Not while rows are ticked for a bulk decision: the swap would clear the ticks.
+      if (document.querySelector("form[data-async] input[type=checkbox]:checked")) return;
       const response = await caches.match(data.url);
       if (!response) return;
       const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
