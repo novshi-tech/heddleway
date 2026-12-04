@@ -88,7 +88,12 @@ describe('提案の画面（0056）', () => {
       agentLaunchUrl: 'https://claude.ai/new?q={prompt}',
       now: NOW,
     }).body;
-    expect(html).toContain('<form method="post" action="/f/suggestions">');
+    // 画面を出し直さずに送るフォーム（ゲートウェイの 0014）。押した行・選んだ行を data-key で消し、件数を数え直す
+    expect(html).toContain('<form method="post" action="/f/suggestions" data-async><ul class="list" id="sg-open">');
+    expect(html).toContain('<li class="suggestion" data-key="open:th_1|sug_1">');
+    expect(html).toContain('<li data-key="accepted:th_1|sug_3">');
+    expect(html).toContain('<span class="count" data-count-for="sg-open">2</span>');
+    expect(html).toContain('<span class="count" data-count-for="sg-accepted">1</span>');
     expect(html).toContain('<label class="row-title check-title"><input type="checkbox" name="item" value="th_1|sug_1">');
     expect(html).toContain('<button name="one" value="accepted|th_1|sug_1">承認</button>');
     expect(html).toContain('<button name="decision" value="accepted">選んだものを承認</button>');
@@ -97,7 +102,7 @@ describe('提案の画面（0056）', () => {
     expect(html).toContain(`href="https://claude.ai/new?q=${encodeURIComponent(RUN_ACCEPTED_PROMPT)}"`);
     expect(html).toContain('エージェントの作業: To Do を完了にする');
     // 実行を頼むボタンは決めていない提案より上に、まとめての操作は画面の下に留める（決めたあとボタンを探さなくていい）
-    expect(html.indexOf('エージェントで実行')).toBeLessThan(html.indexOf('<li class="suggestion">'));
+    expect(html.indexOf('エージェントで実行')).toBeLessThan(html.indexOf('<li class="suggestion"'));
     expect(html).toContain('<div class="row-actions bulk-actions bulk-sticky">');
     expect(html).not.toContain('<textarea');
     // 承認したエージェントの作業は、実行前なら取り消せる

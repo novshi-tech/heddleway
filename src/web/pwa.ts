@@ -85,6 +85,152 @@ const PWA_JS = `
 document.addEventListener("click", (event) => {
   for (const menu of document.querySelectorAll("details.menu[open]")) if (!menu.contains(event.target)) menu.open = false;
 });
+// Forms that post in place (docs/adr/0014). A form marked data-async is sent with fetch instead of
+// reloading the page: the rows it decides ([data-key]: the row of the pressed button, or the rows
+// whose checkbox is ticked) disappear at once, the posts go out one after another in the background,
+// and a failure brings the rows back. When nothing is left to send, the page is fetched again
+// (through the worker, which also refreshes its copy). Without this script the form posts as usual.
+(() => {
+  const queue = [];
+  const done = new Set();
+  let busy = false;
+  let fresh = false;
+  let idle = null;
+  let toast = null;
+  const here = () => location.href.split("#")[0];
+  function say(text, error, link) {
+    if (!toast) {
+      toast = document.createElement("p");
+      toast.className = "toast";
+      toast.setAttribute("role", "status");
+      document.body.append(toast);
+    }
+    toast.replaceChildren(text);
+    if (link) {
+      const a = document.createElement("a");
+      a.href = link.href;
+      a.textContent = link.text;
+      toast.append(" ", a);
+    }
+    toast.classList.toggle("error", !!error);
+    toast.hidden = !text;
+  }
+  function recount() {
+    for (const count of document.querySelectorAll("[data-count-for]")) {
+      const list = document.getElementById(count.getAttribute("data-count-for"));
+      if (list) count.textContent = String(list.querySelectorAll(":scope > [data-key]:not([hidden])").length);
+    }
+  }
+  function hide(keys) {
+    for (const row of document.querySelectorAll("[data-key]")) if (keys.has(row.getAttribute("data-key"))) row.hidden = true;
+    recount();
+  }
+  function show(keys) {
+    for (const row of document.querySelectorAll("[data-key]")) if (keys.has(row.getAttribute("data-key"))) row.hidden = false;
+    recount();
+  }
+  function status() {
+    const waiting = queue.length + (busy ? 1 : 0);
+    if (waiting > 0) say("保存しています… " + waiting);
+    else say("保存しました");
+  }
+  // Ask for the server's view. Not while the user is ticking rows for a bulk decision: the swap would clear the ticks.
+  async function settle() {
+    if (busy || queue.length > 0) return;
+    if (document.querySelector("form[data-async] input[type=checkbox]:checked")) {
+      idle = setTimeout(settle, 1200);
+      return;
+    }
+    fresh = true;
+    const worker = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (worker) {
+      worker.postMessage({ type: "refresh", url: here() });
+      return;
+    }
+    // Not served by the worker yet (the first visit): fetch the page and swap it in the same way.
+    try {
+      const response = await fetch(here(), { credentials: "same-origin", cache: "no-store", redirect: "manual" });
+      if (!response.ok) return;
+      const page = new DOMParser().parseFromString(await response.text(), "text/html");
+      const body = page.querySelector("main");
+      const main = document.querySelector("main");
+      if (!body || !main || busy || queue.length > 0) return;
+      main.replaceChildren(...body.childNodes);
+      document.dispatchEvent(new Event("pwa:updated"));
+    } catch {}
+  }
+  async function pump() {
+    if (busy) return;
+    const job = queue.shift();
+    if (!job) {
+      clearTimeout(idle);
+      // Settle on the server's view once the user pauses: rows that moved (an approved agent task) show up there.
+      idle = setTimeout(settle, 1200);
+      setTimeout(() => { if (!busy && queue.length === 0 && toast && !toast.classList.contains("error")) say(""); }, 1500);
+      return;
+    }
+    busy = true;
+    status();
+    let failure = null;
+    try {
+      const response = await fetch(job.action, { method: "POST", body: job.body, credentials: "same-origin", headers: { accept: "application/json" } });
+      if (response.status === 401) failure = "signed-out";
+      else if (!response.ok) failure = "failed";
+    } catch {
+      failure = "failed";
+    }
+    busy = false;
+    if (failure) {
+      // Nothing after a failure is sent: bring every row back and let the user press again.
+      const back = new Set(job.keys);
+      for (const rest of queue.splice(0)) for (const key of rest.keys) back.add(key);
+      for (const key of back) done.delete(key);
+      show(back);
+      if (failure === "signed-out") say("サインインが切れたため保存できませんでした。", true, { href: "/login?next=" + encodeURIComponent(location.pathname), text: "サインインし直す" });
+      else say("保存できませんでした。もう一度押してください。", true);
+      return;
+    }
+    status();
+    pump();
+  }
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-async") || !window.fetch) return;
+    event.preventDefault();
+    const submitter = event.submitter;
+    const own = submitter && submitter.closest("[data-key]");
+    const rows = own ? [own] : [...form.querySelectorAll("input[type=checkbox]:checked")].map((box) => box.closest("[data-key]")).filter(Boolean);
+    if (rows.length === 0) {
+      say("先にチェックを付けてください");
+      setTimeout(() => say(""), 2000);
+      return;
+    }
+    const body = new FormData(form);
+    // Only the pressed row: the ticked boxes belong to a bulk decision.
+    if (own) body.delete("item");
+    if (submitter && submitter.name) body.set(submitter.name, submitter.value);
+    const keys = rows.map((row) => row.getAttribute("data-key"));
+    for (const key of keys) done.add(key);
+    for (const row of rows) for (const box of row.querySelectorAll("input[type=checkbox]")) box.checked = false;
+    hide(new Set(keys));
+    clearTimeout(idle);
+    fresh = false;
+    queue.push({ action: form.action, body, keys });
+    status();
+    pump();
+  });
+  // A fresh page from the worker: keep decided rows hidden until the server's view includes them.
+  document.addEventListener("pwa:updated", () => {
+    if (fresh && !busy && queue.length === 0) {
+      fresh = false;
+      done.clear();
+      recount();
+      return;
+    }
+    hide(done);
+  });
+})();
+
 if ("serviceWorker" in navigator) {
   const here = () => location.href.split("#")[0];
   // The first visit is not served by the worker yet: ask it to keep this page, so the next open is instant.
@@ -103,6 +249,7 @@ if ("serviceWorker" in navigator) {
       if (!body) return;
       main.replaceChildren(...body.childNodes);
       document.title = fresh.title;
+      document.dispatchEvent(new Event("pwa:updated"));
     } else if (data.type === "signed-out" && !document.getElementById("signed-out")) {
       const note = document.createElement("p");
       note.id = "signed-out";

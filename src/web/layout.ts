@@ -143,6 +143,10 @@ input[type=search] {
 
 .badge { display: inline-block; padding: .1rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 600; background: var(--hover); color: var(--muted); white-space: nowrap; }
 .badge.broken { background: var(--alert-bg); color: var(--alert); }
+.toast { position: fixed; left: 50%; bottom: calc(4.5rem + env(safe-area-inset-bottom)); z-index: 2; transform: translateX(-50%); max-width: calc(100% - 2rem); margin: 0; padding: .45rem .9rem; border-radius: 999px; background: var(--ink); color: var(--panel); font-size: .85rem; box-shadow: 0 2px 8px rgba(0,0,0,.2); pointer-events: none; }
+.toast[hidden] { display: none; }
+.toast.error { background: var(--alert); color: var(--panel); }
+.toast a { color: inherit; pointer-events: auto; }
 .notice { max-width: none; padding: .7rem 1rem; border-radius: .5rem; background: var(--ok-bg); color: var(--ok); font-weight: 600; }
 .empty { max-width: none; padding: 1.25rem; border: 2px dashed var(--line); border-radius: .6rem; color: var(--muted); }
 .hint { color: var(--muted); font-size: .875rem; }
@@ -266,7 +270,7 @@ ${body}
 </html>`;
   const h = new Headers(headers);
   h.set("content-type", "text/html; charset=utf-8");
-  h.set("content-security-policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; manifest-src 'self'; worker-src 'self'; img-src 'self'; form-action 'self' https:; frame-ancestors 'none'");
+  h.set("content-security-policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; manifest-src 'self'; worker-src 'self'; img-src 'self'; form-action 'self' https:; frame-ancestors 'none'");
   h.set("x-frame-options", "DENY");
   h.set("cache-control", "no-store");
   return new Response(document.value, { status, headers: h });

@@ -97,13 +97,16 @@ export async function userPageAction(request: Request, env: Env, name: string, s
   const f = feature(env, name);
   if (!f?.userPage?.action || name !== f.name) return new Response("not found", { status: 404 });
   if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
+  // A form the page posts in place (pwa.js, docs/adr/0014) asks for JSON: the outcome, not the next page.
+  const inPlace = (request.headers.get("accept") ?? "").includes("application/json");
   const user = await session(request, env);
-  if (!user) return redirect("/login");
+  if (!user) return inPlace ? Response.json({ error: "signed_out" }, { status: 401 }) : redirect("/login");
   const base = `/features/${f.name}`;
   const result = await f.userPage.action(user.sub, { path: sub, base, form: await request.formData() }, ctx);
   if (!result) return new Response("not found", { status: 404 });
   // Only back to this feature's own pages.
   const location = result.location.startsWith(`${base}/`) || result.location === base || result.location.startsWith(`${base}?`) ? result.location : base;
+  if (inPlace) return Response.json({ location }, { headers: { "cache-control": "no-store" } });
   return new Response(null, { status: 303, headers: { location } });
 }
 
