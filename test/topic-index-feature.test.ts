@@ -164,7 +164,12 @@ describe("The topic index on", () => {
     expect(text).toContain('<link rel="manifest" href="/manifest.webmanifest">');
     expect(text).toContain('<script src="/assets/pwa.js" defer></script>');
     expect(page.headers.get("content-security-policy")).toContain("manifest-src 'self'; worker-src 'self'");
-    expect((await (await call(on, "/assets/pwa.js")).text())).toContain('register("/sw.js", { scope: "/" })');
+    // Forms marked data-async post in place with fetch (docs/adr/0014), so the policy lets the page call its own origin.
+    expect(page.headers.get("content-security-policy")).toContain("connect-src 'self'");
+    const pwa = await (await call(on, "/assets/pwa.js")).text();
+    expect(pwa).toContain('register("/sw.js", { scope: "/" })');
+    expect(pwa).toContain('form.hasAttribute("data-async")');
+    expect(pwa).toContain('headers: { accept: "application/json" }');
   });
 
   it("asks the user to turn the topic index on at the gateway, and returns to the topic index with a code for that user", async () => {
@@ -256,6 +261,13 @@ describe("The topic index on", () => {
     const ok = await post("/features/topic-index/suggestions", { cookie, origin });
     expect(ok.status).toBe(303);
     expect(ok.headers.get("location")).toBe("/features/topic-index/suggestions");
+    // A form the page posts in place (docs/adr/0014) gets the outcome as JSON instead of the redirect.
+    const inPlace = await post("/features/topic-index/suggestions", { cookie, origin, accept: "application/json" });
+    expect(inPlace.status).toBe(200);
+    expect(await inPlace.json()).toEqual({ location: "/features/topic-index/suggestions" });
+    const signedOut = await post("/features/topic-index/suggestions", { origin, accept: "application/json" });
+    expect(signedOut.status).toBe(401);
+    expect(await signedOut.json()).toEqual({ error: "signed_out" });
     const op = await post("/features/topic-index/threads/thr_nope", { cookie, origin });
     expect(op.status).toBe(303);
     expect(op.headers.get("location")).toBe("/features/topic-index/threads/thr_nope");
