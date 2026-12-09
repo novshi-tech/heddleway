@@ -46,8 +46,8 @@ describe('planNextMaintain（0058 の決定 1・4）', () => {
   });
 
   it('Webhook のない Jira は見回りで読むソースとして延ばす（10 分より短くしない）。Webhook が生きていれば保険の 30 分', () => {
-    expect(planNextMaintain(source('jira', { jira: { syncedUntil: NOW, webhookIds: [] } }), NOW, true).nextMaintainAt).toBe(at(10));
-    expect(planNextMaintain(source('jira', { jira: { syncedUntil: NOW, webhookIds: [] }, quietMaintains: 10 }), NOW, false).nextMaintainAt).toBe(at(15));
+    expect(planNextMaintain(source('jira', { jira: { syncedUntil: NOW, webhookIds: [], webhookExpiresAt: null } }), NOW, true).nextMaintainAt).toBe(at(10));
+    expect(planNextMaintain(source('jira', { jira: { syncedUntil: NOW, webhookIds: [], webhookExpiresAt: null }, quietMaintains: 10 }), NOW, false).nextMaintainAt).toBe(at(15));
     const live = source('jira', { lastSyncAt: NOW, jira: { syncedUntil: NOW, webhookIds: [1], webhookExpiresAt: at(30 * 24 * 60) } });
     expect(planNextMaintain(live, NOW, false).nextMaintainAt).toBe(at(30));
   });
