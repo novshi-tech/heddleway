@@ -45,6 +45,7 @@ interface TopicIndexEnv {
   MURMUR_BM_NEXT_SERVICE?: string;
   // Patrol interval of the Google Tasks connector, in minutes. Unset or invalid: every tick (the topic index's 0041).
   MURMUR_TASKS_POLL_MINUTES?: string;
+  MURMUR_QUIET_POLL_MAX_MINUTES?: string;
   // Where the suggestions page sends "run what I approved" (the topic index's 0056): a URL with {prompt}, e.g. https://claude.ai/new?q={prompt}.
   TOPIC_INDEX_AGENT_URL?: string;
 }
@@ -102,6 +103,7 @@ export function topicIndexFeature(env: Env): Feature | null {
     queue: m.MURMUR_QUEUE,
     sharedServices: splitList(m.MURMUR_SHARED_SERVICES),
     tasksPollMinutes: parsePollMinutes(m.MURMUR_TASKS_POLL_MINUTES),
+    quietPollMaxMinutes: parsePollMinutes(m.MURMUR_QUIET_POLL_MAX_MINUTES),
     agentLaunchUrl: agentLaunchUrl(m.TOPIC_INDEX_AGENT_URL),
     connectors: m.MURMUR_WEBHOOK_SECRET
       ? { publicUrl: `${publicUrl(env)}/${NAME}`, gateway: port, webhookKey: m.MURMUR_WEBHOOK_SECRET }

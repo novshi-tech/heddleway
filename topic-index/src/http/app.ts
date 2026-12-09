@@ -51,6 +51,8 @@ export interface HttpOptions {
   timelineToken?: string;
   /** 外部コネクタ（0024）。設定がなければ /api/connections と Graph の口は 404 */
   connectors?: (c: Context) => Promise<ConnectorHttp | null> | ConnectorHttp | null;
+  /** 本人が一覧を読みに来た（0058 の決定 5）。古くなったリストの見回りを前倒しする。応答は待たない */
+  onListRead?: (userId: string, service: TopicIndexService) => void;
 }
 
 export interface ConnectorHttp {
@@ -173,6 +175,7 @@ export function createApp(opts: HttpOptions) {
 
   api.get('/threads', async (c) => {
     const q = ListThreadsQuery.parse(c.req.query());
+    opts.onListRead?.(c.var.userId, c.var.service);
     return c.json(await c.var.service.listThreads(c.var.userId, { filter: q.filter, dataSourceId: q.data_source, since: q.since, limit: q.limit, group: q.group === 'same' }));
   });
 

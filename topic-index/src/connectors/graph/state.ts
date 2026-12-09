@@ -204,6 +204,12 @@ export interface SourceState {
   lastSyncAt: string | null;
   /** 最後に broken から試し直した時刻 */
   lastRetryAt: string | null;
+  /** 次に見回る時刻（0058）。Cron はこれが来たものだけを積む。なければ積む */
+  nextMaintainAt?: string;
+  /** 新しいものがなかった見回りの続いた回数（0058 の決定 4。通知のないソースの間隔を延ばす） */
+  quietMaintains?: number;
+  /** 人やエージェントが見に来て前倒しで見回りを積んだ時刻（0058 の決定 5） */
+  freshenedAt?: string;
 }
 
 export interface SubscriptionRecord {

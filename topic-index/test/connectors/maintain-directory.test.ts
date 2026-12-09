@@ -191,3 +191,68 @@ describe('onceDirectory', () => {
     expect(n).toBe(2);
   });
 });
+
+describe('組み立て（createTopicIndex）の見回りの期限（0058）', () => {
+  let close: (() => Promise<void>) | undefined;
+  afterAll(() => close?.());
+
+  it('Cron は、期限が来た（期限のない）データソースの maintain だけを、キューに直接積む（Cron の 1 回をキューに通さない）', async () => {
+    const local = await localD1Raw();
+    close = local.close;
+    const state = new D1ConnectorState(drizzle(local.d1) as Db);
+    const past = '2000-01-01T00:00:00.000Z';
+    const future = '2999-01-01T00:00:00.000Z';
+    await state.putSource({ ...source('ds_due', 'gmail'), nextMaintainAt: past });
+    await state.putSource({ ...source('ds_new', 'teams') });
+    await state.putSource({ ...source('ds_later', 'teams'), nextMaintainAt: future });
+    await state.putSource({ ...source('ds_gone', 'jira'), status: 'disconnected', nextMaintainAt: future });
+    const gateway = { upstream: async () => { throw new Error('積むだけ'); } } as unknown as GatewayPort;
+    const sent: unknown[] = [];
+    const queue = { send: async () => { throw new Error('Cron は maintain を 1 通で送らない'); }, sendBatch: async (msgs: { body: unknown }[]) => void sent.push(...msgs.map((m) => m.body)) } as unknown as Queue<never>;
+    const handlers = createTopicIndex(
+      { db: local.d1, anthropicApiKey: 'k', claudeModel: 'm', queue, connectors: { publicUrl: 'https://gw.test/topic-index', gateway, webhookKey: 'wk' } },
+      async () => null,
+    );
+    await handlers.scheduled({ waitUntil: () => undefined } as unknown as ExecutionContext);
+    const ids = (sent as { dataSourceId: string }[]).map((j) => j.dataSourceId).sort();
+    expect(ids).toEqual(['ds_due', 'ds_new']);
+  });
+
+  it('データソースの maintain は、その種類のコネクタにだけ渡し、終えたら次の期限と静かな回数を書く', async () => {
+    const local = await localD1Raw();
+    const prev = close;
+    close = async () => { await prev?.(); await local.close(); };
+    let sourceSelects = 0;
+    const counting = new Proxy(local.d1, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target) as unknown;
+        if (prop === 'prepare') return (query: string) => {
+          if (/^\s*select\b[^]*\bfrom\s+"?connector_sources"?/i.test(query)) sourceSelects++;
+          return target.prepare(query);
+        };
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as D1Database;
+    const state = new D1ConnectorState(drizzle(local.d1) as Db);
+    await state.putSource({ ...source('ds_g', 'gmail'), quietMaintains: 2 });
+    const gateway = { upstream: async () => { throw new Error('マスタにないデータソースはゲートウェイを呼ばない'); } } as unknown as GatewayPort;
+    const handlers = createTopicIndex(
+      { db: counting, anthropicApiKey: 'k', claudeModel: 'm', connectors: { publicUrl: 'https://gw.test/topic-index', gateway, webhookKey: 'wk' } },
+      async () => null,
+    );
+    const acked: string[] = [];
+    const batch = { messages: [{ body: { kind: 'maintain', dataSourceId: 'ds_g' }, ack: () => acked.push('ack'), retry: () => acked.push('retry') }] } as unknown as MessageBatch<unknown>;
+    sourceSelects = 0;
+    const before = Date.now();
+    await handlers.queue(batch, { waitUntil: () => undefined } as unknown as ExecutionContext);
+    expect(acked).toEqual(['ack']);
+    // 振り分けの 1 回 + Gmail の見回りの 2 回（maintainSources と guard）+ 期限を書く前の読み直し 1 回。9 つのコネクタ全部には渡さない
+    expect(sourceSelects).toBeLessThanOrEqual(4);
+    const after = await state.source('ds_g');
+    expect(after?.quietMaintains).toBe(3);
+    // 静かな見回りが 3 回続いたので 10 分後
+    const minutes = (Date.parse(after!.nextMaintainAt!) - before) / 60_000;
+    expect(minutes).toBeGreaterThan(9.9);
+    expect(minutes).toBeLessThan(10.1);
+  });
+});
