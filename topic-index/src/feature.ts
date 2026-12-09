@@ -38,7 +38,9 @@ import { GoogleChatSync } from './connectors/google-chat/sync';
 import { GatewayLineApi, lineTalkUrl } from './connectors/line/api';
 import { LineSync } from './connectors/line/sync';
 import { randomHex, sha256Hex } from './connectors/secrets';
-import { onceDirectory } from './connectors/directory-once';
+import { onceDirectory, type DirectoryLoader } from './connectors/directory-once';
+import { isMaintainDue, planNextMaintain, shouldFreshen } from './connectors/maintain-due';
+import type { SourceState } from './connectors/graph/state';
 import { D1ConnectorState } from './store/connector-state';
 
 // トピック索引の組み立て（0023）。env を読まず、入口が渡す設定とゲートウェイの口だけで組み立てる。
@@ -70,6 +72,11 @@ export interface TopicIndexConfig {
    * Gmail と別に延ばせるようにする。なければ見回りのたび（Cron の間隔）。Tasks のコネクタが使う
    */
   tasksPollMinutes?: number;
+  /**
+   * 通知のないソース（Gmail・Google Tasks・Google Chat・LINE・共有メールボックス・Webhook のない Jira）の見回りの間隔の上限（分。0058 の決定 4）。
+   * 静かなら 5 分から延ばし、ここで止める。なければ 15 分
+   */
+  quietPollMaxMinutes?: number;
   /**
    * 提案の画面の「エージェントに実行を頼む」の行き先（0056 の決定 4）。{prompt} に頼む文面が入る（例 https://claude.ai/new?q={prompt}）。
    * 特定のエージェントに縛らないよう、デプロイの設定で決める。なければ文面だけ出す
@@ -140,6 +147,27 @@ function build(config: TopicIndexConfig): TopicIndexService {
 interface ConnectorShell extends ConnectorHttp {
   /** キューの仕事を Outlook・Gmail・Jira・Teams（チャネルとチャット）・Google Chat・To Do・Google Tasks・LINE に渡す（それぞれ自分の経路のデータソースだけ扱う） */
   sync: { handle(job: SyncJob): Promise<void> };
+  /** 人やエージェントが見に来たとき、その人のリストの古くなった見回りを前倒しで積む（0058 の決定 5）。積んだ数 */
+  freshen(userId: string): Promise<number>;
+}
+
+interface JobHandler {
+  handle(job: SyncJob, directory?: DirectoryLoader): Promise<void>;
+}
+
+/**
+ * コネクタに渡すサービス。取り込み（ingestItem）の結果を数え、見回りで新しいものがあったか（0058 の決定 4）を見分ける。
+ * ingestItems は中で ingestItem を呼ぶので、数えるのは ingestItem だけ。重複・変化のない写しは数えない
+ */
+function watchIngest(service: TopicIndexService): { service: TopicIndexService; reset(): void; active(): boolean } {
+  let count = 0;
+  const wrapped = Object.create(service) as TopicIndexService;
+  wrapped.ingestItem = async (item) => {
+    const r = await service.ingestItem.call(wrapped, item);
+    if (r.status !== 'duplicate' && r.status !== 'unchanged' && r.status !== 'no_thread' && r.status !== 'unsupported') count++;
+    return r;
+  };
+  return { service: wrapped, reset: () => void (count = 0), active: () => count > 0 };
 }
 
 /** 外部コネクタの配線。ゲートウェイを呼ぶ仕事は全部 queue を通す（Queues がなければ waitUntil でその場で） */
@@ -167,8 +195,9 @@ function buildConnectors(config: TopicIndexConfig, service: TopicIndexService, w
     ? { send: async (job) => void (await config.queue!.send(job)) }
     : { send: async (job) => waitUntil(sync.handle(job).catch((err) => console.error(JSON.stringify({ msg: 'sync_failed', job, error: String(err) })))) };
   const log = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry));
+  const watched = watchIngest(service);
   const jira = new JiraSync({
-    service,
+    service: watched.service,
     state,
     queue,
     jiraFor: async (source) => jiraFor(await gateway.upstream(source.userId, source.gatewayCredentialId, 'jira')),
@@ -177,7 +206,7 @@ function buildConnectors(config: TopicIndexConfig, service: TopicIndexService, w
     log,
   });
   const graph = new GraphMailSync({
-    service,
+    service: watched.service,
     state,
     queue,
     graphFor: async (source) => graphFor(await gateway.upstream(source.userId, source.gatewayCredentialId, 'graph')),
@@ -207,7 +236,7 @@ function buildConnectors(config: TopicIndexConfig, service: TopicIndexService, w
     log,
   });
   const teams = new TeamsSync({
-    service,
+    service: watched.service,
     state,
     queue,
     teamsFor: async (source) => teamsFor(await gateway.upstream(source.userId, source.gatewayCredentialId, 'teams')),
@@ -219,7 +248,7 @@ function buildConnectors(config: TopicIndexConfig, service: TopicIndexService, w
   });
   // Teams のチャット（0044）: 本人の全チャットの購読の通知と、保険の見回り。受け口と台帳は Outlook・Teams のチャネルと同じ
   const teamsChat = new TeamsChatSync({
-    service,
+    service: watched.service,
     state,
     queue,
     chatsFor: async (source) => teamsChatFor(await gateway.upstream(source.userId, source.gatewayCredentialId, 'teams-chat')),
@@ -230,7 +259,7 @@ function buildConnectors(config: TopicIndexConfig, service: TopicIndexService, w
     log,
   });
   const todo = new TodoSync({
-    service,
+    service: watched.service,
     state,
     queue,
     todoFor: async (source) => todoFor(await gateway.upstream(source.userId, source.gatewayCredentialId, 'graph')),
@@ -242,7 +271,7 @@ function buildConnectors(config: TopicIndexConfig, service: TopicIndexService, w
   });
   // Google Tasks は変更の通知がなく、見回りで読む（キューの仕事は maintain と setup だけ。0041）
   const gtasks = new GtasksSync({
-    service,
+    service: watched.service,
     state,
     gtasksFor: async (source) => gtasksFor(await gateway.upstream(source.userId, source.gatewayCredentialId, 'gtasks')),
     now,
@@ -251,7 +280,7 @@ function buildConnectors(config: TopicIndexConfig, service: TopicIndexService, w
   });
   // Gmail も変更の通知を使わず、見回りで履歴を読む（キューの仕事は maintain と setup だけ。0041）
   const gmail = new GmailSync({
-    service,
+    service: watched.service,
     state,
     gmailFor: async (source) => gmailFor(await gateway.upstream(source.userId, source.gatewayCredentialId, 'gmail')),
     now,
@@ -259,7 +288,7 @@ function buildConnectors(config: TopicIndexConfig, service: TopicIndexService, w
   });
   // Google Chat（0045）も変更の通知を使わず、見回りで読む。スペースと DM で読める口（種類）が違う
   const googleChat = new GoogleChatSync({
-    service,
+    service: watched.service,
     state,
     chatFor: async (source) => googleChatFor(await gateway.upstream(source.userId, source.gatewayCredentialId, source.kind === 'google-chat-dm' ? 'google-chat-dm' : 'google-chat')),
     now,
@@ -267,7 +296,7 @@ function buildConnectors(config: TopicIndexConfig, service: TopicIndexService, w
   });
   // LINE 公式アカウント（0049）: 受け口（業務システム）の原本を見回りで読む。読者は自分の受け口の接続で読めた人
   const line = new LineSync({
-    service,
+    service: watched.service,
     state,
     lineFor: async (source) => lineFor(await gateway.upstream(source.userId, source.gatewayCredentialId, 'line')),
     linesOfUser: async (userId) => {
@@ -291,32 +320,89 @@ function buildConnectors(config: TopicIndexConfig, service: TopicIndexService, w
     now,
     log,
   });
+  // データソースの種類ごとに、仕事を受けるコネクタ（0058 の決定 2）。種類のない行は Outlook（Jira より前の形）
+  const routes: Record<NonNullable<SourceState['kind']> | 'outlook', JobHandler> = {
+    outlook: graph,
+    'shared-mailbox': graph,
+    jira,
+    teams,
+    'teams-chat': teamsChat,
+    todo,
+    gtasks,
+    gmail,
+    'google-chat': googleChat,
+    'google-chat-dm': googleChat,
+    line,
+  };
+  const all: JobHandler[] = [graph, jira, teams, teamsChat, todo, gtasks, gmail, googleChat, line];
+  /** 1 つのデータソースの仕事を、その種類のコネクタにだけ渡す。見回りなら、終えたあとに次の期限を書く */
+  const runForSource = async (job: SyncJob & { dataSourceId: string }, directory?: DirectoryLoader) => {
+    const source = await state.source(job.dataSourceId);
+    if (!source) return;
+    const handler = routes[source.kind ?? 'outlook'];
+    if (job.kind !== 'maintain') return handler.handle(job);
+    watched.reset();
+    await handler.handle(job, directory ?? onceDirectory(() => service.directory()));
+    const latest = await state.source(job.dataSourceId);
+    if (!latest) return;
+    const schedule = planNextMaintain(latest, now(), watched.active(), config.quietPollMaxMinutes);
+    await state.putSource({ ...latest, ...schedule });
+  };
+  /** 期限が来たデータソースの見回り（0058 の決定 1） */
+  const dueSources = async () => {
+    const at = now();
+    const sources = await state.sources();
+    return { total: sources.length, due: sources.filter((s) => isMaintainDue(s, at)) };
+  };
   sync = {
     async handle(job) {
-      // Cron の見回りは、キューがあればデータソースごとの仕事に分けて積み直す。全部を 1 回でこなすと CPU 時間と経過時間が
-      // データソースの数に比例して伸び、その間は通知の sync も待たされる。分ければ 1 つの失敗・打ち切りがほかを巻き込まない
-      if (job.kind === 'maintain' && job.dataSourceId === undefined && config.queue) {
-        const jobs: SyncJob[] = (await state.sources()).map((s) => ({ kind: 'maintain', dataSourceId: s.dataSourceId }));
-        for (let i = 0; i < jobs.length; i += MAX_SEND_BATCH) await config.queue.sendBatch(jobs.slice(i, i + MAX_SEND_BATCH).map((body) => ({ body })));
-        log({ msg: 'maintain_fanout', jobs: jobs.length });
+      if (job.kind === 'maintain' && job.dataSourceId === undefined) {
+        const { total, due } = await dueSources();
+        // キューがあれば、期限が来たデータソースごとの仕事に分けて積む。全部を 1 回でこなすと CPU 時間と経過時間が
+        // データソースの数に比例して伸び、その間は通知の sync も待たされる。分ければ 1 つの失敗・打ち切りがほかを巻き込まない
+        if (config.queue) {
+          const jobs: SyncJob[] = due.map((s) => ({ kind: 'maintain', dataSourceId: s.dataSourceId }));
+          for (let i = 0; i < jobs.length; i += MAX_SEND_BATCH) await config.queue.sendBatch(jobs.slice(i, i + MAX_SEND_BATCH).map((body) => ({ body })));
+          log({ msg: 'maintain_fanout', jobs: jobs.length, sources: total });
+          return;
+        }
+        // キューがないデプロイは、その場で順に回す。マスタは 1 回だけ読んで使い回す
+        const directory = onceDirectory(() => service.directory());
+        for (const s of due) {
+          await runForSource({ kind: 'maintain', dataSourceId: s.dataSourceId }, directory).catch((err: unknown) => {
+            log({ msg: 'maintain_failed', dataSourceId: s.dataSourceId, error: String(err) });
+          });
+        }
         return;
       }
-      // 見回りは、マスタを 1 回だけ読んで全コネクタの全データソースで使い回す
-      const directory = job.kind === 'maintain' ? onceDirectory(() => service.directory()) : undefined;
-      await graph.handle(job, directory);
-      await jira.handle(job, directory);
-      await teams.handle(job, directory);
-      await teamsChat.handle(job, directory);
-      await todo.handle(job, directory);
-      await gtasks.handle(job, directory);
-      await gmail.handle(job, directory);
-      await googleChat.handle(job, directory);
-      await line.handle(job, directory);
+      if (job.kind === 'lifecycle') {
+        for (const h of all) await h.handle(job);
+        return;
+      }
+      return runForSource(job as SyncJob & { dataSourceId: string });
     },
+  };
+  /** 人やエージェントが見に来たら、その人のリストのうち通知のないもので古くなったものを前倒しで見回る（0058 の決定 5） */
+  const freshen = async (userId: string): Promise<number> => {
+    if (!config.queue) return 0;
+    const { viewer } = await service.viewer(userId);
+    const mine = new Set(viewer.dataSourceIds);
+    if (mine.size === 0) return 0;
+    const at = now();
+    let n = 0;
+    for (const s of await state.sources()) {
+      if (!mine.has(s.dataSourceId) || !shouldFreshen(s, at)) continue;
+      await state.putSource({ ...s, freshenedAt: at });
+      await config.queue.send({ kind: 'maintain', dataSourceId: s.dataSourceId });
+      n++;
+    }
+    if (n > 0) log({ msg: 'maintain_freshen', jobs: n });
+    return n;
   };
   const connections = new Connections({ gateway, service, queue, newId: randomIds, graphFor, jiraFor, teamsFor, teamsChatFor, todoFor, gtasksFor, gmailFor, googleChatFor, lineFor, state, now, sharedServices: config.sharedServices ?? [], threading: config.threading ?? 'ai' });
   return {
     sync,
+    freshen,
     connections,
     notifications: async (body) => {
       const { jobs, rejected } = await jobsFromNotifications(body, { subscription: (id) => state.subscription(id), hash: sha256Hex });
@@ -351,6 +437,7 @@ export function createTopicIndex(config: TopicIndexConfig, authenticate: Gateway
         webhookVerify: (body, sig) => (config.webhookSecret ? verifyWebhookSignature(body, sig, config.webhookSecret) : Promise.resolve(false)),
         timelineToken: config.timelineToken,
         connectors: () => (shell === undefined ? (shell = buildConnectors(config, service, (p) => ctx.waitUntil(p))) : shell),
+        onListRead: (userId) => freshenLater(config, service, userId, ctx, shell === undefined ? (shell = buildConnectors(config, service, (p) => ctx.waitUntil(p))) : shell),
       });
       return app.fetch(request);
     },
@@ -371,6 +458,7 @@ export function createTopicIndex(config: TopicIndexConfig, authenticate: Gateway
       // 今やることと区分の画面（0052）。リストの種類はデータソースの出所で決まるので、接続の状態は読まない
       const section = /^(?:(mine|awaiting|triage)|attention(?:\/([A-Za-z0-9_-]{1,128}))?)$/.exec(path);
       if (path === '' || section) {
+        freshenLater(config, service, userId, ctx);
         const data = await service.myLists(userId, { group: true });
         const lists = data.lists.map((l) => pageList(l.dataSource, l.shared));
         const input = { base, name: data.name, lists, threads: data.threads, now, suggestions: data.suggestions };
@@ -424,7 +512,8 @@ export function createTopicIndex(config: TopicIndexConfig, authenticate: Gateway
       const r = await service.tick();
       console.log(JSON.stringify({ msg: 'tick', ...r }));
       const shell = buildConnectors(config, service, (p) => ctx.waitUntil(p));
-      if (shell) await (config.queue ? config.queue.send({ kind: 'maintain' }) : shell.sync.handle({ kind: 'maintain' }));
+      // 期限が来たデータソースの見回りを、キューがあればここから直接積む（Cron の 1 回をキューに通さない。0058 の決定 3）
+      if (shell) await shell.sync.handle({ kind: 'maintain' });
     },
 
     async queue(batch, ctx) {
@@ -448,6 +537,14 @@ export function createTopicIndex(config: TopicIndexConfig, authenticate: Gateway
       }
     },
   };
+}
+
+/** 見に来た人のリストの古くなった見回りを、応答を待たずに前倒しで積む（0058 の決定 5）。失敗は画面に影響させない */
+function freshenLater(config: TopicIndexConfig, service: TopicIndexService, userId: string, ctx: ExecutionContext, shell?: ConnectorShell | null): void {
+  if (!config.queue) return;
+  const s = shell === undefined ? buildConnectors(config, service, (p) => ctx.waitUntil(p)) : shell;
+  if (!s) return;
+  ctx.waitUntil(s.freshen(userId).catch((err: unknown) => console.error(JSON.stringify({ msg: 'maintain_freshen_failed', error: String(err) }))));
 }
 
 /** 画面に出すリスト（0051）。種類は取り込みの状態か、データソースの経路から */

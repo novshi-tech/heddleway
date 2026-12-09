@@ -84,6 +84,7 @@
   // MURMUR_GMAIL_SERVICE (default gmail), MURMUR_TASKS_SERVICE (default tasks), MURMUR_CHAT_SERVICE (default chat),
   // MURMUR_BM_NEXT_SERVICE (default bm-next; the front system that keeps the LINE Official Account. The topic index's 0049),
   // MURMUR_TASKS_POLL_MINUTES (patrol interval of the Google Tasks connector in minutes; unset = every cron tick. The topic index's 0041),
+  // MURMUR_QUIET_POLL_MAX_MINUTES (longest patrol interval in minutes for sources without change notifications when nothing changes; unset = 15. The topic index's 0058),
   // MURMUR_SHARED_SERVICES (services whose spaces may become shared lists, e.g. "jira,teams,shared-mailbox,google-chat,line"; none by default. The topic index's 0037・0042・0045・0049).
   // Create the database and queue with `npx wrangler d1 create <name>-topic-index` and `npx wrangler queues create <name>-topic-index-sync`,
   // then `npm run d1-migrate -- <name>` before deploying.
