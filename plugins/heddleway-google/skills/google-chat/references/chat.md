@@ -42,10 +42,32 @@ $GW POST chat /v1/spaces/{space}/messages -q requestId={UUID} -q messageReplyOpt
 ```
 
 - **メンション**: 本文に `<users/{ID}>` と書く(`{ID}` は `users/{ID}` の数字)。スペースの全員は `<users/all>`。`@名前` と書いてもメンションにならない
-- 書式: `*太字*`・`_斜体_`・`~取り消し~`・`` `コード` ``・`<https://example.com|リンクの文字>`。改行は `\n`
+- **本文は Markdown として解釈される**(返事の `markupSyntax` が `MARKUP_SYNTAX_MARKDOWN`)。改行 1 つ(`\n`)は段落の中の折り返しとみなされ、空白 1 つにつぶれる。`"段落\n• 項目1\n• 項目2"` は「段落 • 項目1 • 項目2」の 1 行になる(2026-12-10 に確かめた)。次のように書く:
+  - 段落は空行(`\n\n`)で区切る
+  - 箇条書きは行頭を `- ` にする(番号つきは `1. `)。項目のあいだは改行 1 つでよく、前に空行がなくてもリストになる。`• ` は記号の文字なので、使うなら項目ごとに空行で区切る
+  - 段落の中でどうしても改行したいときは、行末に空白 2 つか `\` を置く
+  - 送ったら返事の `text` を見る。改行が空白に置き換わっていたら、つぶれている
+- 書式(Markdown): `**太字**`・`_斜体_`(`*斜体*` も斜体になる。`*太字*` は太字にならない)・`~~取り消し~~`・`` `コード` ``・`[リンクの文字](https://example.com)`・行頭の `> ` で引用。旧来の `<https://example.com|リンクの文字>` はリンクにならず、`|` ごと文字で出る
 - `requestId`: 投稿ごとに新しい UUID を付ける。同じ `requestId` で送り直すと、二重に投稿されずに最初のメッセージが返る(タイムアウトしたときの送り直しに使う)
 - `messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD` はスレッドが見つからなければ新しいスレッドにする。スレッドを使わないスペースでは返信にならない
 - 返事の `name`(`spaces/{space}/messages/{message}`)が投稿したメッセージ。`thread.name` がスレッド
+
+## 編集・削除する
+
+本人が送ったメッセージだけ。崩れた投稿は送り直さずに編集で直す(送り直すと通知が 2 回飛ぶ)。
+
+```sh
+# 本文を直す(updateMask が要る。返事の text で改行が残ったかを見る)
+$GW PATCH chat /v1/spaces/{space}/messages/{message} -q updateMask=text --json '{"text": "直した本文"}'
+
+# 消す
+$GW DELETE chat /v1/spaces/{space}/messages/{message}
+
+# リアクションを付ける
+$GW POST chat /v1/spaces/{space}/messages/{message}/reactions --json '{"emoji": {"unicode": "👍"}}'
+```
+
+- 編集・削除も外に見える変更なので、投稿と同じく相手のいるスペースでは先にユーザーに確かめる。自分の投稿の書式の崩れを直すだけなら、直した本文を見せてから行う
 
 ## トピック索引に記録する
 

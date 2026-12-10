@@ -9,7 +9,7 @@ description: Google Chat のスペース・DM の一覧、メンバーの確認�
 
 接続はサービスごとに 1 つ。複数の組織のゲートウェイがつながっていれば、`heddleway` スキルの「コネクタの選び方」で組織のコネクタを選ぶ。Gmail / Tasks の認証情報とは別に選ぶ。
 
-権限はスペース・メンバー・メッセージの読み取りと、メッセージの投稿(`chat.spaces.readonly`・`chat.memberships.readonly`・`chat.messages.readonly`・`chat.messages.create`)。メッセージの編集・削除、リアクション、スペースの作成・メンバーの追加はできない。本人がメンバーのスペース・DM だけが見える。
+権限はスペース・メンバーの読み取りと、メッセージの読み取り・投稿・編集・削除・リアクション(`chat.spaces.readonly`・`chat.memberships.readonly`・`chat.messages`)。編集・削除できるのは本人が送ったメッセージだけ。スペースの作成・メンバーの追加はできない。本人がメンバーのスペース・DM だけが見える。編集で 403(`insufficient authentication scopes`)になるときは、`chat.messages` を足す前につないだ認証情報なので、ゲートウェイの接続の画面で Google Chat をつなぎ直してもらう。
 
 ## 呼び出す
 
@@ -24,6 +24,7 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/chat_all.py" /v1/spaces/{space}/members --k
 
 - パスは `/v1/...`。スペースの名前は `spaces/{ID}`、メッセージは `spaces/{ID}/messages/{ID}`、スレッドは `spaces/{ID}/threads/{ID}` で、API はこの `name` をそのままパスに使う(`GET /v1/spaces/AAA/messages/BBB`)。
 - 一覧は `nextPageToken` を `pageToken` に渡して続ける。`chat_all.py` は `spaces`・`messages`・`memberships`(メンバーは `--key memberships`)を JSON 配列か CSV に保存する。`--max-pages` 到達の警告があれば全件取得と報告しない。
+- 本文は Markdown として解釈され、改行 1 つは空白につぶれる。段落は空行で区切り、箇条書きは `- `(`• ` を改行 1 つで並べると 1 行につながる)。書式は reference の「投稿する」。
 - ユーザーの認証で読んでも、送り手・メンバー・メンションに表示名(`displayName`)とメールアドレス(`email`)が入る(ドキュメントには入らないとあるので、ないときは `users/{ID}` のまま扱う)。人とアプリは `type`(`HUMAN`・`BOT`)で分かる。
 
 ## 詳細

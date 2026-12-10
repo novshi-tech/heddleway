@@ -24,7 +24,7 @@
         "url": "novshi-tech/heddleway",
         "path": "plugins/heddleway-google"
       },
-      "version": "0.16.0",
+      "version": "0.16.1",
       "description": "API ゲートウェイ経由で Gmail・Google Drive・Google Calendar・Google Docs・Google Tasks・Google Chat・Google Analytics を操作するスキル。heddleway プラグインと一緒に使う。",
       "dependencies": [
         "heddleway"
