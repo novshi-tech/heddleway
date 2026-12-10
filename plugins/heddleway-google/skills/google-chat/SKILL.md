@@ -24,6 +24,7 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/chat_all.py" /v1/spaces/{space}/members --k
 
 - パスは `/v1/...`。スペースの名前は `spaces/{ID}`、メッセージは `spaces/{ID}/messages/{ID}`、スレッドは `spaces/{ID}/threads/{ID}` で、API はこの `name` をそのままパスに使う(`GET /v1/spaces/AAA/messages/BBB`)。
 - 一覧は `nextPageToken` を `pageToken` に渡して続ける。`chat_all.py` は `spaces`・`messages`・`memberships`(メンバーは `--key memberships`)を JSON 配列か CSV に保存する。`--max-pages` 到達の警告があれば全件取得と報告しない。
+- 本文は Markdown として解釈され、改行 1 つは空白につぶれる。段落は空行で区切り、箇条書きは `- `(`• ` を改行 1 つで並べると 1 行につながる)。書式は reference の「投稿する」。
 - ユーザーの認証で読んでも、送り手・メンバー・メンションに表示名(`displayName`)とメールアドレス(`email`)が入る(ドキュメントには入らないとあるので、ないときは `users/{ID}` のまま扱う)。人とアプリは `type`(`HUMAN`・`BOT`)で分かる。
 
 ## 詳細
