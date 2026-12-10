@@ -9,7 +9,7 @@ description: Google Chat のスペース・DM の一覧、メンバーの確認�
 
 接続はサービスごとに 1 つ。複数の組織のゲートウェイがつながっていれば、`heddleway` スキルの「コネクタの選び方」で組織のコネクタを選ぶ。Gmail / Tasks の認証情報とは別に選ぶ。
 
-権限はスペース・メンバー・メッセージの読み取りと、メッセージの投稿(`chat.spaces.readonly`・`chat.memberships.readonly`・`chat.messages.readonly`・`chat.messages.create`)。メッセージの編集・削除、リアクション、スペースの作成・メンバーの追加はできない。本人がメンバーのスペース・DM だけが見える。
+権限はスペース・メンバーの読み取りと、メッセージの読み取り・投稿・編集・削除・リアクション(`chat.spaces.readonly`・`chat.memberships.readonly`・`chat.messages`)。編集・削除できるのは本人が送ったメッセージだけ。スペースの作成・メンバーの追加はできない。本人がメンバーのスペース・DM だけが見える。編集で 403(`insufficient authentication scopes`)になるときは、`chat.messages` を足す前につないだ認証情報なので、ゲートウェイの接続の画面で Google Chat をつなぎ直してもらう。
 
 ## 呼び出す
 

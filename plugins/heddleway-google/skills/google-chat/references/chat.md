@@ -52,6 +52,23 @@ $GW POST chat /v1/spaces/{space}/messages -q requestId={UUID} -q messageReplyOpt
 - `messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD` はスレッドが見つからなければ新しいスレッドにする。スレッドを使わないスペースでは返信にならない
 - 返事の `name`(`spaces/{space}/messages/{message}`)が投稿したメッセージ。`thread.name` がスレッド
 
+## 編集・削除する
+
+本人が送ったメッセージだけ。崩れた投稿は送り直さずに編集で直す(送り直すと通知が 2 回飛ぶ)。
+
+```sh
+# 本文を直す(updateMask が要る。返事の text で改行が残ったかを見る)
+$GW PATCH chat /v1/spaces/{space}/messages/{message} -q updateMask=text --json '{"text": "直した本文"}'
+
+# 消す
+$GW DELETE chat /v1/spaces/{space}/messages/{message}
+
+# リアクションを付ける
+$GW POST chat /v1/spaces/{space}/messages/{message}/reactions --json '{"emoji": {"unicode": "👍"}}'
+```
+
+- 編集・削除も外に見える変更なので、投稿と同じく相手のいるスペースでは先にユーザーに確かめる。自分の投稿の書式の崩れを直すだけなら、直した本文を見せてから行う
+
 ## トピック索引に記録する
 
 トピック索引の Google Chat のリスト(スペースの共有リスト・本人の Google Chat のチャット)のトピックに返事を投稿したら、すぐ topic-index スキルの `record_sent` で記録する(「送信の記録」の「Google Chat で送った」)。
