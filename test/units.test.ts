@@ -4,7 +4,7 @@ import { catalog } from "../src/catalog";
 import { oauthClient, organizationName, parseServices, type OAuth2Auth } from "../src/config";
 import { basicAuthorization } from "../src/vault";
 import { decryptJson, encryptJson, importAesKey } from "../src/crypto";
-import { admit, SignInError } from "../src/idp";
+import { admit, idpName, SignInError } from "../src/idp";
 import { getServices } from "../src/services";
 import { exchangeCode, refreshTokens, upstreamAuthorizationUrl, UpstreamOAuthError } from "../src/upstream-oauth";
 import { signToken, verifyToken } from "../src/tokens";
@@ -134,6 +134,35 @@ describe("admit", () => {
     expect(() => admit(google, { sub: "g1", hd: "other.com", email_verified: true })).toThrow(SignInError);
     expect(() => admit(google, { sub: "g1", email_verified: true })).toThrow(SignInError);
     expect(() => admit(google, { sub: "g1", hd: "example.com", email_verified: false })).toThrow(SignInError);
+  });
+
+  it("admits a generic OIDC issuer by its organization claim", () => {
+    const oidc = { IDP_TYPE: "oidc", ALLOWED_ORGANIZATIONS: "org-1", OIDC_ORGANIZATION_CLAIM: "" } as unknown as Env;
+    expect(admit(oidc, { sub: "m-1_a", org: "org-1", name: "Ada" })).toEqual({ id: "oidc_m-1_a", name: "Ada", email: undefined });
+    expect(admit(oidc, { sub: "m1", org: "org-1", email: "a@example.com" })).toMatchObject({ name: "a@example.com", email: "a@example.com" });
+    expect(() => admit(oidc, { sub: "m1", org: "org-2" })).toThrow(SignInError);
+    expect(() => admit(oidc, { sub: "m1" })).toThrow(SignInError);
+  });
+
+  it("reads the organization from the configured claim", () => {
+    const oidc = { IDP_TYPE: "oidc", ALLOWED_ORGANIZATIONS: "acme", OIDC_ORGANIZATION_CLAIM: "tenant" } as unknown as Env;
+    expect(admit(oidc, { sub: "m1", tenant: "acme" }).id).toBe("oidc_m1");
+    expect(() => admit(oidc, { sub: "m1", org: "acme" })).toThrow(SignInError);
+  });
+
+  it("refuses OIDC subjects that cannot form a stable user ID", () => {
+    const oidc = { IDP_TYPE: "oidc", ALLOWED_ORGANIZATIONS: "org-1" } as unknown as Env;
+    for (const sub of ["a:b", "a b", "", "a/b"]) expect(() => admit(oidc, { sub, org: "org-1" })).toThrow(SignInError);
+  });
+
+  it("refuses OIDC without an organization allowlist", () => {
+    expect(() => admit({ IDP_TYPE: "oidc", ALLOWED_ORGANIZATIONS: "" } as unknown as Env, { sub: "m1", org: "x" })).toThrow(SignInError);
+  });
+
+  it("names the sign-in provider", () => {
+    expect(idpName({ IDP_TYPE: "oidc", IDP_NAME: " Acme ID " } as unknown as Env)).toBe("Acme ID");
+    expect(idpName({ IDP_TYPE: "oidc", IDP_NAME: "" } as unknown as Env)).toBe("OpenID Connect");
+    expect(idpName({ IDP_TYPE: "google", IDP_NAME: "x" } as unknown as Env)).toBe("Google Workspace");
   });
 
   it("refuses Google without a domain allowlist", () => {

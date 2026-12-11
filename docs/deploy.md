@@ -9,6 +9,8 @@
 
 アプリは、その組織の中だけで使える形で登録します(1 つのデプロイ = 1 つの組織)。Entra ID はシングルテナントのアプリとして登録し、`OIDC_ISSUER` を `https://login.microsoftonline.com/<tenant-id>/v2.0` にします。Google は、Workspace のドメインを `ALLOWED_DOMAINS` に必ず指定します(空だと、どの Google アカウントでもサインインできてしまいます)。
 
+Google Workspace も Entra ID も使っていない組織は、標準の OpenID Connect の発行元をサインイン先にできます(`IDP_TYPE: "oidc"`、[docs/adr/0015](adr/0015-generic-oidc-sign-in.md))。`OIDC_ISSUER` は発行元の URL、`ALLOWED_ORGANIZATIONS` は ID トークンで組織を表す claim(`OIDC_ORGANIZATION_CLAIM`、既定は `org`)の、サインインさせる値です(必須)。`IDP_NAME` に、Claude に見せる発行元の名前を書きます。同じ発行元を接続先にもするなら、`SERVICES` に `oauth2` で足し、発行元のアプリのリダイレクト URI に `https://<ゲートウェイ>/connect/callback` も加えます。
+
 ## 2. 設定してデプロイする
 
 デプロイ先ごとに、設定を `deployments/<名前>.jsonc` に置きます。名前は自由に付けてよく、1 つの clone で複数のデプロイを扱えます。`deployments/` はこのリポジトリの git の管理外です。設定は、デプロイする人の private リポジトリで管理し、`deployments/` に clone して使うのがおすすめです(下の「設定をリポジトリで管理する」)。`wrangler.example.jsonc` をコピーし、`$schema` と `main` のパスの先頭に `../` を付けます。Worker の `name` はデプロイごとに変え(すでに動いているデプロイの `name` は変えません。Durable Object の保管庫が Worker の名前に結びついているので、変えると登録済みの認証情報が見えなくなります。[docs/adr/0006](adr/0006-name-heddleway.md))、別の Cloudflare アカウントなら `account_id` も書きます。`vars` に `PUBLIC_URL`、組織名(`ORGANIZATION_NAME`)、IdP の設定を書きます。Microsoft Graph を使うなら `MICROSOFT_TENANT_ID` も書きます。組み込みにないサービスは `SERVICES` に足します。KV ネームスペースを作って、ID を `kv_namespaces` に設定します。

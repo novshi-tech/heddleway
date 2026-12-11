@@ -3,6 +3,7 @@ import { SkillsExtension, type Skill as SkillEntry, type SkillSource } from "@mo
 import { z } from "zod";
 import { appServices, getApp, type AppDefinition } from "./apps";
 import { organizationName, publicUrl } from "./config";
+import { idpName } from "./idp";
 import { currentName, feature, features, namesOf } from "./features";
 import { IDENTITY_CREDENTIAL, identityCredentialId, serviceOfIdentityCredential } from "./identity";
 import { callApi, DEFAULT_MAX_CHARS, MAX_MAX_CHARS } from "./mcp-api";
@@ -31,8 +32,6 @@ function error(message: string) {
 const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 const MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
 
-const IDP_NAMES: Record<string, string> = { entra: "Microsoft Entra ID", google: "Google Workspace" };
-
 // One deployment serves one organization, and gateways of several organizations may be
 // connected side by side with the same tools (docs/adr/0004). The server names its
 // organization so that Claude can pick the right connector.
@@ -49,7 +48,7 @@ function instructions(organization: string, idp: string, base: string): string {
 export function buildServer(env: Env, props: McpProps, ctx: ExecutionContext): McpServer {
   const base = publicUrl(env);
   const organization = organizationName(env);
-  const idp = IDP_NAMES[env.IDP_TYPE as string] ?? (env.IDP_TYPE as string);
+  const idp = idpName(env);
   const gateway = { organization, idp, url: base };
   // Skills over MCP (src/skills.ts, docs/adr/0013). Not for apps: they reach only their services.
   const servesSkills = skillsMode(env) !== "off" && !props.app;

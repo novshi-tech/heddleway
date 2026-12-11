@@ -30,15 +30,21 @@
     // gateways of several organizations connected side by side can be told apart (docs/adr/0004).
     // Defaults to the host of PUBLIC_URL.
     "ORGANIZATION_NAME": "",
-    // "entra" or "google".
+    // "entra", "google" or "oidc" (any standard OpenID Connect issuer, docs/adr/0015).
     "IDP_TYPE": "entra",
     // Entra: https://login.microsoftonline.com/<tenant-id>/v2.0
     // Google: https://accounts.google.com
+    // oidc: the issuer's URL; its /.well-known/openid-configuration must be reachable.
     "OIDC_ISSUER": "https://login.microsoftonline.com/REPLACE_WITH_TENANT_ID/v2.0",
     "OIDC_CLIENT_ID": "REPLACE_WITH_CLIENT_ID",
     // Comma-separated. Entra: tenant IDs. Google: Workspace domains (required).
     "ALLOWED_TENANTS": "",
     "ALLOWED_DOMAINS": "",
+    // oidc only. Comma-separated values of the ID token's organization claim that may sign in (required),
+    // the name of that claim (default "org"), and the sign-in provider's name shown to Claude.
+    "ALLOWED_ORGANIZATIONS": "",
+    "OIDC_ORGANIZATION_CLAIM": "",
+    "IDP_NAME": "",
     // Comma-separated user IDs (under "アカウントの情報" on the web UI's home page) who may manage services.
     "ADMINS": "",
     // Entra tenant ID for Microsoft Graph. Graph is offered only when this is set.

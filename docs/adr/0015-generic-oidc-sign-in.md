@@ -1,6 +1,6 @@
 # 0015 サインイン先に、汎用の OIDC を足す
 
-- 状態: 提案(2026-12-11)。直樹と Claude で方針を決め、Claude が書いた
+- 状態: 採用(2026-12-11)。直樹と Claude で方針を決め、Claude が書いた。実装は同じ PR に入れた
 - 関連: [0004](0004-one-deployment-per-organization.md)(1 つの組織に 1 つのデプロイ)、`src/idp.ts`・`src/upstream-oauth.ts`・`src/vault.ts`
 
 ## 背景
@@ -11,7 +11,7 @@
 
 ゲートウェイには特定のサービス向けのコードを入れない。サインイン先は「標準の OIDC を話す相手」、接続先は今ある汎用の `oauth2` として扱う。
 
-## 決定(案)
+## 決定
 
 1. **`IDP_TYPE` に `oidc` を足す。** 発行元(`OIDC_ISSUER`)のディスカバリ・JWKS・ID トークンの検証(`iss`・`aud`・`nonce`)は今の `google`・`entra` と同じ道を通る。違うのは、誰を入れるか(`admit`)とユーザー ID の作り方だけ
 2. **入れる人は、ID トークンの claim の値で決める。** 設定 `OIDC_ORGANIZATION_CLAIM`(どの claim を見るか。既定は `org`)と `ALLOWED_ORGANIZATIONS`(入れる値。カンマ区切り)。`ALLOWED_ORGANIZATIONS` が空ならサインインさせない(`google` で `ALLOWED_DOMAINS` を必須にしているのと同じ)。発行元の側でクライアントを 1 つの組織に縛っていても、ゲートウェイの側でも確かめる。組織の境界はデプロイ(0004)なので、ここが境界の最後の守り
