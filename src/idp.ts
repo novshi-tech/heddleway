@@ -89,6 +89,28 @@ export async function signIn(
 
 export class SignInError extends Error {}
 
+const IDP_NAMES: Record<string, string> = { entra: "Microsoft Entra ID", google: "Google Workspace", oidc: "OpenID Connect" };
+
+// The sign-in provider's name as Claude and the web UI show it (docs/adr/0004, 0015).
+export function idpName(env: Env): string {
+  const configured = typeof env.IDP_NAME === "string" ? env.IDP_NAME.trim() : "";
+  const type = env.IDP_TYPE as string;
+  if (type === "oidc" && configured) return configured;
+  return IDP_NAMES[type] ?? type;
+}
+
+// A generic issuer's sub becomes part of the user ID, which must stay stable and free of ":".
+// Plain subs are used as they are; others (e.g. "auth0|123") are base64url-encoded under their
+// own prefix, so the two forms never collide and the same sub always gives the same ID.
+const PLAIN_SUBJECT = /^[A-Za-z0-9_-]+$/;
+
+function oidcUserId(sub: string): string {
+  if (PLAIN_SUBJECT.test(sub)) return `oidc_${sub}`;
+  const bytes = new TextEncoder().encode(sub);
+  const encoded = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `oidcx_${encoded}`;
+}
+
 // Decides who may sign in and derives a stable user ID. IDs must not contain
 // ":", which the OAuth provider uses as a separator inside its tokens.
 export function admit(env: Env, claims: JWTPayload): IdentityUser {
@@ -110,6 +132,20 @@ export function admit(env: Env, claims: JWTPayload): IdentityUser {
     if (claims.email_verified !== true) throw new SignInError("email not verified");
     if (typeof claims.hd !== "string" || !domains.includes(claims.hd)) throw new SignInError("domain not allowed");
     return { id: `google_${claims.sub}`, name, email };
+  }
+
+  if ((env.IDP_TYPE as string) === "oidc") {
+    // Generic OIDC (docs/adr/0015): admit by the value of an organization claim.
+    const organizations = splitList(env.ALLOWED_ORGANIZATIONS);
+    if (organizations.length === 0) throw new SignInError("ALLOWED_ORGANIZATIONS is required for oidc");
+    const claim = (typeof env.OIDC_ORGANIZATION_CLAIM === "string" && env.OIDC_ORGANIZATION_CLAIM.trim()) || "org";
+    const organization = claims[claim];
+    if (typeof organization !== "string" || !organizations.includes(organization)) {
+      throw new SignInError("organization not allowed");
+    }
+    const sub = typeof claims.sub === "string" ? claims.sub : "";
+    if (!sub) throw new SignInError("missing sub claim");
+    return { id: oidcUserId(sub), name, email };
   }
 
   throw new SignInError(`unsupported IDP_TYPE: ${env.IDP_TYPE}`);

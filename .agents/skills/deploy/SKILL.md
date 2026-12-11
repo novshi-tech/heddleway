@@ -37,7 +37,7 @@ wrangler は直接呼ばず、名前を付けてラッパーから呼ぶ。中�
    - リダイレクト URI: `<PUBLIC_URL>/oauth/callback` と `<PUBLIC_URL>/login/callback`
    - 受け取るもの: クライアント ID と、Entra ならテナント ID。クライアントシークレットは会話に貼らせず、手順 4 で直接 `wrangler secret put` に入れてもらう。
 4. 設定とシークレット。
-   - 設定を `wrangler.example.jsonc` から作る。`$schema` と `main` のパスの先頭に `../` を付ける(`docs/deploy.md` の `sed` のとおり)。そのうえで、`name`、`PUBLIC_URL`、`ORGANIZATION_NAME`、`IDP_TYPE`、`OIDC_ISSUER`、`OIDC_CLIENT_ID`、`ALLOWED_TENANTS` / `ALLOWED_DOMAINS` を書く。Microsoft Graph を使うなら `MICROSOFT_TENANT_ID`。`SERVICES` は組み込みにないサービスがあるときだけ。Google では `ALLOWED_DOMAINS` を必ず指定する(空だと誰でもサインインできてしまう)。
+   - 設定を `wrangler.example.jsonc` から作る。`$schema` と `main` のパスの先頭に `../` を付ける(`docs/deploy.md` の `sed` のとおり)。そのうえで、`name`、`PUBLIC_URL`、`ORGANIZATION_NAME`、`IDP_TYPE`、`OIDC_ISSUER`、`OIDC_CLIENT_ID`、`ALLOWED_TENANTS` / `ALLOWED_DOMAINS` を書く。Microsoft Graph を使うなら `MICROSOFT_TENANT_ID`。`SERVICES` は組み込みにないサービスがあるときだけ。Google では `ALLOWED_DOMAINS` を必ず指定する(空だと誰でもサインインできてしまう)。汎用の OIDC(`IDP_TYPE: "oidc"`)では `ALLOWED_ORGANIZATIONS`(必須)と、必要なら `OIDC_ORGANIZATION_CLAIM`(既定 `org`)・`IDP_NAME` を書く(docs/adr/0015)。
    - `npx wrangler kv namespace create OAUTH_KV` の結果の ID を `kv_namespaces` に書く。
    - シークレット: `OIDC_CLIENT_SECRET` はユーザーに対話で入れてもらう(`npm run secret -- <名前> put OIDC_CLIENT_SECRET`)。`SIGNING_KEY` と `ENCRYPTION_KEY` は `openssl rand -base64 32 | npm run secret -- <名前> put <KEY>` で作る。値を表示したり、ファイルに残したりしない。
    - OAuth の連携先は、クライアントごとに ID とシークレットが要る: `freee`、`google`(Google の 6 サービスで共通)、`microsoft`(Graph)、`slack`、`atlassian`(Jira・Confluence)、`x`。デプロイのあとに、管理者が Web 画面の「接続先の管理」→「OAuth のクライアント」で入れるのがおすすめ(デプロイし直さずに済む。`ADMINS` に管理者のユーザー ID が要る)。シークレット `OAUTH_<CLIENT>_CLIENT_ID` / `_CLIENT_SECRET` で入れてもよく、そちらが優先される。`docs/deploy.md` の「連携先を設定する」に従う。

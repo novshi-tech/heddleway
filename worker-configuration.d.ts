@@ -10,6 +10,9 @@ interface __BaseEnv_Env {
 	OIDC_CLIENT_ID: "REPLACE_WITH_CLIENT_ID";
 	ALLOWED_TENANTS: "";
 	ALLOWED_DOMAINS: "";
+	ALLOWED_ORGANIZATIONS: "";
+	OIDC_ORGANIZATION_CLAIM: "";
+	IDP_NAME: "";
 	ADMINS: "";
 	MICROSOFT_TENANT_ID: "";
 	SERVICES: {};
@@ -32,7 +35,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "PUBLIC_URL" | "ORGANIZATION_NAME" | "IDP_TYPE" | "OIDC_ISSUER" | "OIDC_CLIENT_ID" | "ALLOWED_TENANTS" | "ALLOWED_DOMAINS" | "ADMINS" | "MICROSOFT_TENANT_ID" | "SERVICES" | "OIDC_CLIENT_SECRET" | "SIGNING_KEY" | "ENCRYPTION_KEY">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "PUBLIC_URL" | "ORGANIZATION_NAME" | "IDP_TYPE" | "OIDC_ISSUER" | "OIDC_CLIENT_ID" | "ALLOWED_TENANTS" | "ALLOWED_DOMAINS" | "ALLOWED_ORGANIZATIONS" | "OIDC_ORGANIZATION_CLAIM" | "IDP_NAME" | "ADMINS" | "MICROSOFT_TENANT_ID" | "SERVICES" | "OIDC_CLIENT_SECRET" | "SIGNING_KEY" | "ENCRYPTION_KEY">> {}
 }
 
 // Begin runtime types
