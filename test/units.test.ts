@@ -150,9 +150,12 @@ describe("admit", () => {
     expect(() => admit(oidc, { sub: "m1", org: "acme" })).toThrow(SignInError);
   });
 
-  it("refuses OIDC subjects that cannot form a stable user ID", () => {
+  it("encodes OIDC subjects that are not plain, under their own prefix", () => {
     const oidc = { IDP_TYPE: "oidc", ALLOWED_ORGANIZATIONS: "org-1" } as unknown as Env;
-    for (const sub of ["a:b", "a b", "", "a/b"]) expect(() => admit(oidc, { sub, org: "org-1" })).toThrow(SignInError);
+    expect(admit(oidc, { sub: "auth0|1", org: "org-1" }).id).toBe("oidcx_YXV0aDB8MQ");
+    expect(admit(oidc, { sub: "a:b?", org: "org-1" }).id).toBe("oidcx_YTpiPw");
+    expect(admit(oidc, { sub: "a:b?", org: "org-1" }).id).not.toContain(":");
+    expect(() => admit(oidc, { sub: "", org: "org-1" })).toThrow(SignInError);
   });
 
   it("refuses OIDC without an organization allowlist", () => {

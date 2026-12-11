@@ -100,7 +100,16 @@ export function idpName(env: Env): string {
 }
 
 // A generic issuer's sub becomes part of the user ID, which must stay stable and free of ":".
-const OIDC_SUBJECT = /^[A-Za-z0-9_-]+$/;
+// Plain subs are used as they are; others (e.g. "auth0|123") are base64url-encoded under their
+// own prefix, so the two forms never collide and the same sub always gives the same ID.
+const PLAIN_SUBJECT = /^[A-Za-z0-9_-]+$/;
+
+function oidcUserId(sub: string): string {
+  if (PLAIN_SUBJECT.test(sub)) return `oidc_${sub}`;
+  const bytes = new TextEncoder().encode(sub);
+  const encoded = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `oidcx_${encoded}`;
+}
 
 // Decides who may sign in and derives a stable user ID. IDs must not contain
 // ":", which the OAuth provider uses as a separator inside its tokens.
@@ -135,8 +144,8 @@ export function admit(env: Env, claims: JWTPayload): IdentityUser {
       throw new SignInError("organization not allowed");
     }
     const sub = typeof claims.sub === "string" ? claims.sub : "";
-    if (!OIDC_SUBJECT.test(sub)) throw new SignInError("unsupported sub claim");
-    return { id: `oidc_${sub}`, name, email };
+    if (!sub) throw new SignInError("missing sub claim");
+    return { id: oidcUserId(sub), name, email };
   }
 
   throw new SignInError(`unsupported IDP_TYPE: ${env.IDP_TYPE}`);
