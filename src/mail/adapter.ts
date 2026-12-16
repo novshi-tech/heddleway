@@ -438,7 +438,7 @@ async function send(request: Request, config: MailConfig, dial: Dial, input: Rec
     const composed = await compose(imap, user, input, true);
     await sendMail(
       dial,
-      { host: config.smtp.host, port: config.smtp.port, tls: config.smtp.tls ?? "starttls" },
+      { host: config.smtp.host, port: config.smtp.port, tls: config.smtp.tls ?? "implicit" },
       { user, password },
       { from: composed.from.address, to: composed.recipients },
       composed.bytes,
