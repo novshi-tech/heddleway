@@ -117,7 +117,13 @@ export async function getUpstream(env: Env, service: string): Promise<Upstream |
 // stored and refuses to send the secrets anywhere else, so changing a definition later
 // cannot redirect credentials people already entered.
 export function upstreamTarget({ config, client }: Upstream): string {
-  const parts = [config.binding ? `binding:${config.binding}` : new URL(config.base_url).origin];
+  const parts = [
+    config.mail
+      ? `mail:${config.mail.imap.host}:${config.mail.imap.port} ${config.mail.smtp.host}:${config.mail.smtp.port}`
+      : config.binding
+        ? `binding:${config.binding}`
+        : new URL(config.base_url).origin,
+  ];
   if (config.auth.type === "oauth2") parts.push(config.auth.token_url, client?.id ?? "");
   return parts.join(" ");
 }

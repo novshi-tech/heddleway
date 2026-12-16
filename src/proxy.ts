@@ -3,6 +3,8 @@ import { publicUrl, type ServiceConfig } from "./config";
 import { currentName, feature, namesOf, withPath } from "./features";
 import { IDENTITY_CREDENTIAL, signIdentity } from "./identity";
 import { relayToLocal, serviceIdOfTunnelCredential } from "./tunnel";
+import { mailFetcher } from "./mail/adapter";
+import { dialSocket } from "./mail/socket";
 import { getUpstream } from "./services";
 import { bearer, verifyToken, type GatewayClaims } from "./tokens";
 import { vaultFor } from "./vault";
@@ -176,7 +178,9 @@ async function identityHeaders(
 }
 
 // A Service Binding reaches a Worker that has no public route.
+// A mail service (docs/adr/0016) is answered by the gateway's own adapter.
 export function upstreamFetcher(env: Env, config: ServiceConfig): typeof fetch {
+  if (config.mail) return mailFetcher(config.mail, dialSocket);
   if (!config.binding) return fetch;
   const binding = (env as unknown as Record<string, Fetcher | undefined>)[config.binding];
   if (!binding) throw new Error(`missing service binding: ${config.binding}`);

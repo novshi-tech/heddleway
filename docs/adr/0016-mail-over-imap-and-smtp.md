@@ -1,6 +1,6 @@
 # 0016 IMAP・SMTP のメールを、JSON の口でつなぐ
 
-- 状態: 提案(2026-12-16)
+- 状態: 採用(2026-12-16)。直樹と Claude で方針を決め、Claude が書いた。実装は同じ PR に入れる
 - 関連: [0004](0004-one-deployment-per-organization.md)(1 つの組織に 1 つのデプロイ)、[0007](0007-call-apis-from-mcp-tools.md)(MCP のツールから API を呼ぶ)、[0008](0008-narrow-grants-for-apps.md)(アプリの使える口)、`src/proxy.ts`・`src/vault.ts`・`src/config.ts`、トピック索引の [0041](../../topic-index/docs/adr/0041-gmail-and-google-tasks.md)(Gmail の取り込み)・[0050](../../topic-index/docs/adr/0050-source-threading-without-ai.md)(スレッドのまとめ方)
 
 ## 背景

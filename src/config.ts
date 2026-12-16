@@ -65,6 +65,25 @@ export interface IdentityAuth {
   audience: string;
 }
 
+// A mail account reached over IMAP and SMTP (docs/adr/0016). The gateway answers the service's
+// requests itself (src/mail/adapter.ts) with the user's address and app password (auth "basic").
+export interface MailServer {
+  host: string;
+  port: number;
+  // "implicit": TLS from the start (IMAP 993, SMTP 465). "starttls": upgrade after connecting (SMTP 587).
+  tls?: "implicit" | "starttls";
+}
+
+// What a mail service has in place of a base URL; the adapter answers it (src/mail/adapter.ts).
+export const MAIL_BASE_URL = "https://mail.adapter.invalid";
+
+export interface MailConfig {
+  imap: MailServer;
+  smtp: MailServer;
+  // The mail server files what SMTP sends into the sent mailbox itself (Gmail does); the gateway then does not.
+  saves_sent?: boolean;
+}
+
 export interface ServiceConfig {
   // Shown in the web UI; defaults to the service name.
   display_name?: string;
@@ -73,6 +92,8 @@ export interface ServiceConfig {
   base_url: string;
   // Name of a Service Binding to reach the upstream through instead of the public internet.
   binding?: string;
+  // Mail over IMAP and SMTP instead of an HTTP API (docs/adr/0016). `base_url` is not used.
+  mail?: MailConfig;
   auth: HeadersAuth | BasicAuth | OAuth2Auth | ClientCredentialsAuth | IdentityAuth;
 }
 
@@ -90,7 +111,10 @@ export function parseServices(raw: unknown): Services {
   const services: Services = {};
   for (const [name, config] of Object.entries(value as Record<string, ServiceConfig>)) {
     if (!SERVICE_NAME.test(name)) throw new Error(`invalid service name: ${name}`);
-    requireHttps(name, "base_url", config.base_url);
+    if (config.mail !== undefined) {
+      requireMail(name, config.mail);
+      if (config.auth?.type !== "basic") throw new Error(`service ${name}: mail needs basic auth`);
+    } else requireHttps(name, "base_url", config.base_url);
     const auth = config.auth;
     if (auth?.type === "oauth2") {
       requireHttps(name, "authorization_url", auth.authorization_url);
@@ -115,12 +139,26 @@ export function parseServices(raw: unknown): Services {
     services[name] = {
       display_name: config.display_name || name,
       ...(config.provider ? { provider: config.provider } : {}),
-      base_url: config.base_url.replace(/\/+$/, ""),
+      base_url: config.mail !== undefined ? MAIL_BASE_URL : config.base_url.replace(/\/+$/, ""),
       ...(config.binding ? { binding: config.binding } : {}),
+      ...(config.mail !== undefined ? { mail: config.mail } : {}),
       auth: config.auth,
     };
   }
   return services;
+}
+
+const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
+
+function requireMail(service: string, mail: MailConfig): void {
+  for (const key of ["imap", "smtp"] as const) {
+    const server = mail?.[key];
+    if (!server || typeof server.host !== "string" || !HOST.test(server.host)) throw new Error(`service ${service}: mail.${key}.host is invalid`);
+    if (!Number.isInteger(server.port) || server.port <= 0 || server.port > 65535) throw new Error(`service ${service}: mail.${key}.port is invalid`);
+    if (server.tls !== undefined && server.tls !== "implicit" && server.tls !== "starttls") {
+      throw new Error(`service ${service}: mail.${key}.tls must be "implicit" or "starttls"`);
+    }
+  }
 }
 
 function requireClientAuth(service: string, value: unknown): void {

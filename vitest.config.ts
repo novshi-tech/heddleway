@@ -28,6 +28,12 @@ const SERVICES = {
     base_url: "https://api.shared.example",
     auth: { type: "oauth2", client: "shared-oauth", authorization_url: "https://shared.example/authorize", token_url: "https://shared.example/token" },
   },
+  // Mail over IMAP and SMTP, answered by the in-gateway adapter (docs/adr/0016).
+  "mail-host": {
+    display_name: "メール",
+    mail: { imap: { host: "imap.mail.example", port: 993 }, smtp: { host: "smtp.mail.example", port: 587, tls: "starttls" } },
+    auth: { type: "basic" },
+  },
   // Reached only through the Background entrypoint, with a token from the fake app sign-in below.
   "graph-app": {
     display_name: "Microsoft Graph(アプリ)",

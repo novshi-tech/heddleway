@@ -68,6 +68,21 @@ git -c http.extraHeader="Authorization: Bearer $GW_TOKEN" clone https://<ゲー�
 
 Claude からは、組み込みのプラグイン `heddleway` の `git` スキルが、トークンを `.git/config` に残さずに git を呼びます。
 
+メール(IMAP・SMTP)のサービスは、`base_url` の代わりに `mail` を書き、`auth.type` を `basic` にします。ゲートウェイの中のアダプタが IMAP と SMTP で上流とやりとりし、`/mail/...` の JSON の口で答えます(`docs/adr/0016`)。ユーザーが Web 画面でメールアドレスとアプリ用パスワードを登録すると、保存の前に IMAP のログインを確かめます。`tls` は `implicit`(既定、993・465)か `starttls`(587 など)です。送ったメールを SMTP のサーバーが自分で送信済みに残す上流は `"saves_sent": true` にします(既定ではゲートウェイが送信済みのフォルダに APPEND します)。
+
+```jsonc
+"icloud": {
+  "display_name": "iCloud メール",
+  "mail": {
+    "imap": { "host": "imap.mail.me.com", "port": 993 },
+    "smtp": { "host": "smtp.mail.me.com", "port": 587, "tls": "starttls" }
+  },
+  "auth": { "type": "basic", "username_label": "Apple ID のメールアドレス", "password_label": "アプリ用パスワード" }
+}
+```
+
+Claude からは、組み込みのプラグイン `heddleway` の `mail` スキルが使います。`list_credentials` の `mail_services` にメールのサービスが並びます。
+
 OAuth 2.0 のサービス(`auth.type` が `oauth2`)は、Web 画面から認可コード + PKCE で接続します。連携先にアプリを登録し、コールバック URL に `https://<ゲートウェイ>/connect/callback` を指定します。クライアントは、組み込みのサービスでは `freee`・`google`・`microsoft`・`slack`・`atlassian`・`x` で、Google の 6 つのサービスは 1 組を共有します(Jira と Confluence も)。`SERVICES` に足したサービスは、`auth.client` に書いた名前か、なければサービス名がクライアントの名前です。
 
 クライアント ID とシークレットは、次のどちらかで登録します。

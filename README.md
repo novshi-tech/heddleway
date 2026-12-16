@@ -118,6 +118,7 @@ Claude のようなエージェント(スタンド)のほかに、決まった�
 | プラグイン | スキル | サービス名 | できること |
 | --- | --- | --- | --- |
 | `heddleway`(必須) | `heddleway` | — | トークンの発行と、REST の呼び出し(`gw_request.py`)の共通手順。ほかのスキルはこれを前提にする |
+| | `mail` | デプロイで決める(例: `icloud`) | IMAP と SMTP でつないだメール(iCloud メールなど)の検索・本文・添付・送信・返信・下書き。サービスの定義は [docs/deploy.md](docs/deploy.md) の「連携先を設定する」 |
 | | `board` | `board` | 販売管理 SaaS「board」の案件・見積・請求・発注・支払・顧客などの検索・登録・更新 |
 | | `gbizinfo` | `gbizinfo` | 経済産業省の法人情報(gBizINFO)の検索 |
 | | `serper` | `serper` | Serper 経由の Google 検索(ウェブ・画像・ニュース・地図・論文など) |
