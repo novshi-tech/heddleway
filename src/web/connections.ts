@@ -1,3 +1,5 @@
+import { checkMailLogin } from "../mail/adapter";
+import { dialSocket } from "../mail/socket";
 import { organizationName, publicUrl, type ServiceConfig, type Services } from "../config";
 import { randomToken, s256 } from "../crypto";
 import { getDirectory, getServices, getUpstream, type Directory } from "../services";
@@ -247,6 +249,12 @@ export async function addCredential(request: Request, env: Env): Promise<Respons
   const service = String(form.get("service") ?? "");
   const upstream = await getUpstream(env, service);
   if (!upstream) return errorPage("保存できませんでした", `unknown service: ${service}`, 400);
+  // A mail account is checked by signing in once, so a mistyped app password shows up here (docs/adr/0016).
+  if (upstream.config.mail && upstream.config.auth.type === "basic") {
+    const username = upstream.config.auth.username ?? secrets.username?.trim() ?? "";
+    const problem = await checkMailLogin(upstream.config.mail, dialSocket, username, secrets.password?.trim() ?? "");
+    if (problem) return errorPage("保存できませんでした", problem, 400, [`/connections/new/${service}`, "入力に戻る"]);
+  }
   const result = await vaultFor(env, user.sub).add(upstream, secrets);
   if ("error" in result) {
     if (result.error === ALREADY_CONNECTED) return redirect(`/connections/new/${service}`);

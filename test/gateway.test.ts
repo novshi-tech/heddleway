@@ -331,7 +331,8 @@ describe("mcp tools", () => {
     const client = await connect(alice);
     const listed = JSON.parse(text(await client.callTool({ name: "list_credentials", arguments: {} })));
     // "unclient" has no OAuth client in the tests, so it is not offered.
-    expect(listed.services).toEqual(["freee", "gmail", "drive", "calendar", "docs", "analytics", "analytics-admin", "tasks", "chat", "board", "gbizinfo", "serper", "graph", "git-host", "basic-free", "topic-index"]);
+    expect(listed.services).toEqual(["freee", "gmail", "drive", "calendar", "docs", "analytics", "analytics-admin", "tasks", "chat", "board", "gbizinfo", "serper", "graph", "mail-host", "git-host", "basic-free", "topic-index"]);
+    expect(listed.mail_services).toEqual(["mail-host"]);
     expect(listed.credentials).toEqual([
       expect.objectContaining({ id: cred.id, service: "board" }),
       { id: "identity:topic-index", service: "topic-index", label: "トピック索引(サインイン中のユーザー)" },
