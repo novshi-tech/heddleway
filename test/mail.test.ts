@@ -309,7 +309,9 @@ class FakeSmtp {
   sent: { from: string; to: string[]; data: string }[] = [];
   tls = false;
 
-  conn(): Conn {
+  // An implicit TLS connection is encrypted from the start.
+  conn(implicit = false): Conn {
+    if (implicit) this.tls = true;
     let out = "220 fake SMTP\r\n";
     let input = "";
     let inData = false;
@@ -377,11 +379,15 @@ class FakeSmtp {
 
 const CONFIG: MailConfig = { imap: { host: "imap.example.com", port: 993 }, smtp: { host: "smtp.example.com", port: 587, tls: "starttls" } };
 
-function setup(password = PASSWORD) {
+function setup(password = PASSWORD, config: MailConfig = CONFIG) {
   const imap = new FakeImap();
   const smtp = new FakeSmtp();
-  const dial: Dial = async (host) => (host === "imap.example.com" ? imap.conn() : smtp.conn());
-  const fetcher = mailFetcher(CONFIG, dial);
+  const dialed: string[] = [];
+  const dial: Dial = async (host, port, tls) => {
+    dialed.push(`${host}:${port} ${tls}`);
+    return host === "imap.example.com" ? imap.conn() : smtp.conn(tls === "implicit");
+  };
+  const fetcher = mailFetcher(config, dial);
   const auth = `Basic ${btoa(bin(`${USER}:${password}`))}`;
   const call = (method: string, path: string, body?: unknown) =>
     fetcher(`https://mail.adapter.invalid${path}`, {
@@ -389,7 +395,7 @@ function setup(password = PASSWORD) {
       headers: { authorization: auth, ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-  return { imap, smtp, dial, call };
+  return { imap, smtp, dial, dialed, call };
 }
 
 describe("mail adapter", () => {
@@ -445,6 +451,14 @@ describe("mail adapter", () => {
     expect(decodeWords(headers.get("subject")![0])).toBe("Re: 見積のお願い");
     expect(headers.get("in-reply-to")).toEqual(["<m2@example.com>"]);
     expect(imap.boxes["Sent Messages"]).toHaveLength(1);
+  });
+
+  it("sends over implicit TLS when the SMTP server names no tls, as on port 465", async () => {
+    const { call, smtp, dialed } = setup(PASSWORD, { ...CONFIG, smtp: { host: "smtp.example.com", port: 465 } });
+    const res = await call("POST", "/mail/messages", { to: "client@example.com", subject: "テスト", text: "本文" });
+    expect(res.status).toBe(201);
+    expect(smtp.sent).toHaveLength(1);
+    expect(dialed).toContain("smtp.example.com:465 implicit");
   });
 
   it("puts a draft in the drafts mailbox without sending", async () => {
