@@ -79,7 +79,7 @@ describe("skills over MCP", () => {
     const skills = await list(client);
     // Every built-in skill is served (none skipped for its frontmatter).
     expect(skills.map((s) => s.uri)).toEqual(expect.arrayContaining(["skill://heddleway/heddleway/SKILL.md", "skill://heddleway-slack/slack/SKILL.md", "skill://heddleway-microsoft/microsoft-graph/SKILL.md"]));
-    expect(skills).toHaveLength(20);
+    expect(skills).toHaveLength(21);
     const gmail = skills.find((s) => s.uri === "skill://heddleway-google/gmail/SKILL.md")!;
     expect(gmail.frontmatter.name).toBe("gmail");
     expect(gmail.resources[0].uri).toBe("skill://heddleway-google/gmail/SKILL.md");

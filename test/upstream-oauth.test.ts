@@ -249,6 +249,24 @@ describe("refreshing upstream tokens", () => {
     expect(echoed.headers.authorization).toBe("Bearer access-after-rt-docs");
   });
 
+  it("asks Google for a Sheets token and sends value ranges to the Sheets API", async () => {
+    const started = await startConnect(alice, { service: "sheets" });
+    const authorize = new URL(started.headers.get("location")!);
+    expect(authorize.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/spreadsheets");
+    expect(authorize.searchParams.get("access_type")).toBe("offline");
+
+    const cred = await connected(alice, { access_token: "stale", refresh_token: "rt-sheets", expires_in: 0 }, "sheets");
+    const { token } = await signToken(env.SIGNING_KEY, BASE, "api", alice, { creds: { sheets: cred.id } }, 60);
+    const range = encodeURIComponent("小ネタ!A1:Q");
+    const res = await SELF.fetch(`${BASE}/api/sheets/v4/spreadsheets/sheet-1/values/${range}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.status).toBe(200);
+    const echoed = (await res.json()) as { url: string; headers: Record<string, string> };
+    expect(echoed.url).toBe(`https://sheets.googleapis.com/v4/spreadsheets/sheet-1/values/${range}`);
+    expect(echoed.headers.authorization).toBe("Bearer access-after-rt-sheets");
+  });
+
   it("sends Google Analytics reports and property lookups to their own API hosts", async () => {
     const started = await startConnect(alice, { service: "analytics" });
     const authorize = new URL(started.headers.get("location")!);
