@@ -50,7 +50,7 @@
     // Entra tenant ID for Microsoft Graph. Graph is offered only when this is set.
     "MICROSOFT_TENANT_ID": "",
     // Built-in services (src/catalog.ts): freee, Microsoft Graph, Gmail, Google Drive,
-    // Google Calendar, Google Docs, Google Analytics, Slack, Jira, board, gBizINFO, Serper and X.
+    // Google Calendar, Google Docs, Google Sheets, Google Analytics, Slack, Jira, board, gBizINFO, Serper and X.
     // Add your own here; an entry with a built-in name replaces that service.
     "SERVICES": {
       // "example": {

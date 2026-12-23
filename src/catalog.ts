@@ -123,6 +123,7 @@ export function catalog(env: Env): Services {
       "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.freebusy",
     ),
     docs: google("Google Docs", "https://docs.googleapis.com", "https://www.googleapis.com/auth/documents"),
+    sheets: google("Google Sheets", "https://sheets.googleapis.com", "https://www.googleapis.com/auth/spreadsheets"),
     analytics: google("Google Analytics (Data API)", "https://analyticsdata.googleapis.com", "https://www.googleapis.com/auth/analytics.readonly"),
     "analytics-admin": google(
       "Google Analytics (Admin API)",

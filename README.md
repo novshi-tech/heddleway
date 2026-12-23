@@ -131,6 +131,7 @@ Claude のようなエージェント(スタンド)のほかに、決まった�
 | | `google-tasks` | `tasks` | タスクのリストとタスクの一覧・作成・更新・完了・削除・移動 |
 | | `google-chat` | `chat` | スペース・DM の一覧、メンバー、メッセージの検索・取得、スペースやスレッドへの投稿・返信 |
 | | `google-docs` | `docs` | ドキュメントの本文の読み取り、作成、追記・置換・書式の編集 |
+| | `google-sheets` | `sheets` | スプレッドシートのセルの読み取り・書き込み、行の追加・削除、シートと書式の編集 |
 | | `google-analytics` | `analytics`・`analytics-admin` | GA4 のレポート取得、アカウントとプロパティの参照(読み取り専用) |
 | `heddleway-freee` | `freee` | `freee` | 会計・人事労務・請求書・販売の API |
 | `heddleway-slack` | `slack` | `slack` | チャンネル・DM の履歴とスレッド、検索、投稿・返信、リアクション(ユーザー本人として) |

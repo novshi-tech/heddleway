@@ -24,7 +24,7 @@ python3 "$GW" GET drive /drive/v3/files/{file-id} -q alt=media -o invoice.pdf
 - 名前は一意ではない。検索で得た ID と親フォルダ・共有ドライブを照合して操作する。
 - `fields` で必要な項目を明示する。一覧は `files` 配列と `nextPageToken`。`drive_all.py` は次ページを取得し、`fields` に `nextPageToken` を補う。空のページでもトークンがあれば続ける。
 - `--max-pages` の警告や `incompleteSearch=true` があれば、全件取得とは報告しない。変更履歴の継続同期で必要な `newStartPageToken` は、この配列出力には保存されない。継続同期には単発呼び出しでレスポンス全体を保存する。
-- Google Docs / Sheets / Slides は `alt=media` ではなく `files.export` でダウンロードする。文書内部の編集は各製品の API が必要で、このスキルでは Drive のファイル操作を扱う。
+- Google Docs / Sheets / Slides は `alt=media` ではなく `files.export` でダウンロードする。文書内部の編集は各製品の API が必要で(Docs は google-docs、Sheets は google-sheets スキル)、このスキルでは Drive のファイル操作を扱う。
 
 ## 詳細
 
