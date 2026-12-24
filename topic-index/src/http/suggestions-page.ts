@@ -30,11 +30,11 @@ export function actionLabel(s: SuggestionItem, titleOf: (threadId: string) => st
   const a = s.action;
   switch (a.kind) {
     case 'dismiss':
-      return '片付ける';
+      return '完了にする';
     case 'claim':
       return '担当する';
     case 'acknowledge':
-      return '目を通した(アテンションを外す)';
+      return 'アテンションを解除';
     case 'link_same': {
       const other = titleOf(a.otherThreadId);
       return other ? `「${other}」と同じ話題にする` : '同じ話題にする';

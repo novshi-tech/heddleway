@@ -14,6 +14,7 @@
   --primary-foreground: #ffffff;
   --selected: #e6eff7;
   --danger: #a8232b;
+  --warning: #7a4b00;
   --ring: #2f7fd1;
 }
 @media (prefers-color-scheme: dark) {
@@ -29,6 +30,7 @@
     --primary-foreground: #0f1a24;
     --selected: #26384a;
     --danger: #f08a8f;
+    --warning: #e8b45c;
     --ring: #7db7f0;
   }
 }
@@ -44,6 +46,7 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-selected: var(--selected);
   --color-danger: var(--danger);
+  --color-warning: var(--warning);
   --color-ring: var(--ring);
   --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
 }

@@ -16,7 +16,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
     <TooltipProvider>
       <div className="flex min-h-dvh">
         <Sidebar me={me} screens={screens} />
-        <main className="flex min-w-0 flex-1 flex-col pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">{children}</main>
+        <main className="flex min-w-0 flex-1 flex-col lg:h-dvh pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">{children}</main>
         <Tabs me={me} screens={screens} />
       </div>
     </TooltipProvider>

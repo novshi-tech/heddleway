@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import { currentUser, keep, kept } from "./kept";
 
 // The Worker's API for these pages (docs/adr/0017). The session cookie goes along by itself.
 
@@ -15,11 +16,45 @@ export interface Me {
 /** The session is gone: only signing in again helps, so nothing retries it. */
 export class SignedOut extends Error {}
 
-export async function api<T>(path: string): Promise<T> {
-  const response = await fetch(`/ui/api${path}`, { headers: { accept: "application/json" } });
+/** The Worker understood the request and said no (gone, not allowed now): sending it again changes nothing. */
+export class Refused extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T>(path: string, body?: unknown): Promise<T> {
+  const user = currentUser();
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (user) headers["x-user"] = encodeURIComponent(user);
+  if (body !== undefined) headers["content-type"] = "application/json";
+  // keepalive: a write goes out even while the page is closing.
+  const response = await fetch(`/ui/api${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body), keepalive: true });
   if (response.status === 401) throw new SignedOut("signed out");
+  if (response.status === 409 && ((await response.clone().json().catch(() => null)) as { error?: string } | null)?.error === "user_changed") {
+    // Someone else signed in from another tab: this page is not theirs.
+    location.reload();
+    throw new SignedOut("another user signed in");
+  }
+  if (response.status >= 400 && response.status < 500) throw new Refused(`${path}: ${response.status}`, response.status);
   if (!response.ok) throw new Error(`${path}: ${response.status}`);
   return response.json() as Promise<T>;
 }
 
-export const meQuery = queryOptions({ queryKey: ["me"], queryFn: () => api<Me>("/me"), staleTime: 5 * 60_000 });
+/** Shows what this device kept from the last time at once, and replaces it when the answer arrives (docs/adr/0017, decision 7). */
+export function keptQuery<T>(name: string, read: () => Promise<T>) {
+  return {
+    queryFn: async () => {
+      const data = await read();
+      keep(name, data);
+      return data;
+    },
+    initialData: () => kept<T>(name),
+    initialDataUpdatedAt: 0,
+  };
+}
+
+export const meQuery = queryOptions({ queryKey: ["me"], ...keptQuery("me", () => api<Me>("/me")), staleTime: 5 * 60_000 });

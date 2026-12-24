@@ -170,9 +170,9 @@ const SCRIPT = String.raw`
   function label(s, titles) {
     const a = s.action || {};
     switch (a.kind) {
-      case 'dismiss': return '片付ける';
+      case 'dismiss': return '完了にする';
       case 'claim': return '担当する';
-      case 'acknowledge': return '目を通した(アテンションを外す)';
+      case 'acknowledge': return 'アテンションを解除';
       case 'link_same': return titles.has(a.otherThreadId) ? '「' + titles.get(a.otherThreadId) + '」と同じ話題にする' : '同じ話題にする';
       case 'agent_task': return 'エージェントの作業: ' + a.summary;
       default: return String(a.kind);

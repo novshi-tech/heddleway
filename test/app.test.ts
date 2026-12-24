@@ -33,7 +33,9 @@ describe("The app's page", () => {
       expect(csp).toContain("script-src 'self'");
       expect(csp).toContain("frame-ancestors 'none'");
       expect(csp).not.toContain("unsafe");
-      expect(await res.text()).toContain('<div id="root"></div>');
+      const body = await res.text();
+      expect(body).toContain('<div id="root"></div>');
+      expect(body).toContain('<meta name="user" content="user-1">');
     }
     expect((await get("/apps")).status).toBe(404);
   });
@@ -65,6 +67,14 @@ describe("/ui/api/me", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await res.json()).toEqual({ user: { id: "user-1", name: "山田 花子" }, organization: "Acme", admin: false, tunnel: true, features: [] });
     expect(await (await get("/ui/api/me", "admin-user")).json()).toMatchObject({ admin: true });
+  });
+
+  it("refuses a page that was served for another user", async () => {
+    const as = async (expected: string) => SELF.fetch(`${BASE}/ui/api/me`, { headers: { cookie: await cookie("user-1"), "x-user": expected } });
+    expect((await as("user-1")).status).toBe(200);
+    const other = await as("user-2");
+    expect(other.status).toBe(409);
+    expect(await other.json()).toEqual({ error: "user_changed" });
   });
 
   it("extends the session, as opening a page does", async () => {

@@ -3,6 +3,7 @@ import { LogOut } from "lucide-react";
 import { type ReactElement, useRef } from "react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import type { Me } from "@/lib/api";
+import { beforeSignOut } from "@/lib/writes";
 import type { Screen } from "@/screens";
 
 /** Who is signed in, and signing out. On a phone it also holds the screens that have no tab. */
@@ -25,7 +26,10 @@ export function AccountMenu({ me, screens = [], trigger, align }: { me: Me; scre
               {s.label}
             </MenuItem>
           ))}
-          <MenuItem onClick={() => signOut.current?.requestSubmit()}>
+          <MenuItem onClick={async () => {
+              await Promise.all([...beforeSignOut].map((finish) => finish()));
+              signOut.current?.requestSubmit();
+            }}>
             <LogOut aria-hidden size={16} />
             サインアウト
           </MenuItem>
