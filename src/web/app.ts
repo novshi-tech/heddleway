@@ -1,17 +1,19 @@
+import app from "../../dist/app.js";
 import { organizationName } from "../config";
 import { feature, features } from "../features";
 import { tunnelEnabled } from "../tunnel";
 import { vaultFor } from "../vault";
-import { escape, html } from "./html";
-import { page } from "./layout";
+import { escape } from "./html";
 import { isAdmin, redirect, sameOrigin, session, type Session } from "./session";
 
-// The single-page app (docs/adr/0017). Its files are built from web/ and served as static assets
-// without running the Worker; the Worker answers /app and everything under it with the app's page,
-// and the API the pages call with the session cookie. The sign-in, the OAuth consent and the
-// pairing approval stay server-rendered.
+// The single-page app (docs/adr/0017). Its files are built from web/ and bundled into the Worker
+// (tools/bundle-app.mjs), which answers /app and everything under it with the app's page, and serves
+// the app's scripts and styles and the API the pages call with the session cookie. The sign-in, the
+// OAuth consent and the pairing approval stay server-rendered.
 
 export const APP_PATH = /^\/app(?:\/.*)?$/;
+/** The app's scripts and styles, named after their contents (web/vite.config.ts). */
+export const APP_FILE_PATH = /^\/app-assets\/([A-Za-z0-9._-]+)$/;
 export const ME_PATH = "/ui/api/me";
 export const FEATURE_API_PATH = /^\/ui\/api\/features\/([a-z0-9][a-z0-9-]*)\/([A-Za-z0-9_\/-]+)$/;
 
@@ -32,11 +34,8 @@ export async function appPage(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const user = await session(request, env);
   if (!user) return redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`);
-  // A deployment's own configuration can lack "assets" after an upgrade (docs/deploy.md).
-  const file = await (env as { ASSETS?: Fetcher }).ASSETS?.fetch(new URL("/app.html", url));
-  if (!file?.ok) return page("画面を表示できません", html`<div class="card"><h1>画面を表示できません</h1><p>デプロイに画面のファイルが含まれていません。管理者に連絡してください。</p><p class="hint">管理者: デプロイの設定に <code>assets</code> を追加し、再度デプロイしてください。</p></div>`, undefined, 503);
   // Whose page this is, so that the app shows what it kept on this device only to the same user.
-  const body = (await file.text()).replace("</head>", () => `<meta name="user" content="${escape(user.sub)}"></head>`);
+  const body = app.page.replace("</head>", () => `<meta name="user" content="${escape(user.sub)}"></head>`);
   return new Response(body, {
     headers: {
       "content-type": "text/html; charset=utf-8",
@@ -47,6 +46,12 @@ export async function appPage(request: Request, env: Env): Promise<Response> {
       "cache-control": "no-store",
     },
   });
+}
+
+export function appFile(name: string): Response {
+  if (!Object.hasOwn(app.files, name)) return new Response("not found", { status: 404 });
+  const { type, body } = app.files[name];
+  return new Response(body, { headers: { "content-type": type, "x-content-type-options": "nosniff", "cache-control": "public, max-age=31536000, immutable" } });
 }
 
 // The signed-in user, or the answer that sends the app back to the sign-in. The app names the user its page

@@ -9,7 +9,7 @@ import { challenge, CHALLENGE_PATH, CONNECT_PATH, OWNER_PAIR_PATH, PAIR_PATH, PA
 import { downloadPlugin } from "./web/agent";
 import { icon, ICON_PATH, manifest, MANIFEST_PATH, SW_PATH, swJs } from "./web/pwa";
 import { CONNECT_CALLBACK_PATH, connectCallback } from "./web/connections";
-import { APP_PATH, appPage, featureApi, FEATURE_API_PATH, me, ME_PATH } from "./web/app";
+import { APP_FILE_PATH, APP_PATH, appFile, appPage, featureApi, FEATURE_API_PATH, me, ME_PATH } from "./web/app";
 import { ADMIN_API_PATH, adminApi } from "./web/admin-api";
 import { SETTINGS_API_PATH, settingsApi } from "./web/settings-api";
 import { consentPage, consentSubmit } from "./web/features";
@@ -48,6 +48,7 @@ const ROUTES: Route[] = [
   ["GET", "/", () => redirect("/app")],
   // The single-page app (docs/adr/0017) and the API its pages call with the session cookie.
   ["GET", APP_PATH, appPage],
+  ["GET", APP_FILE_PATH, (_, __, [name]) => appFile(name)],
   ["GET", ME_PATH, me],
   ["GET", FEATURE_API_PATH, (request, env, [name, path], ctx) => featureApi(request, env, name, path, ctx)],
   ["POST", FEATURE_API_PATH, (request, env, [name, path], ctx) => featureApi(request, env, name, path, ctx)],
@@ -119,6 +120,8 @@ const defaultHandler: ExportedHandler<Env> = {
 // every few days does not keep going back to the sign-in.
 async function withRenewedSession(request: Request, env: Env, response: Response): Promise<Response> {
   if (response.status === 101 || response.webSocket) return response;
+  // Nobody's cookie belongs on a file that caches may share.
+  if (response.headers.get("cache-control")?.startsWith("public")) return response;
   if (response.headers.get("set-cookie")?.includes(`${SESSION_COOKIE}=`)) return response;
   const renewed = await renewedSessionCookie(request, env);
   if (!renewed) return response;

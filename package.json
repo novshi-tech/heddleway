@@ -11,9 +11,9 @@
     "tail": "node tools/wrangler.mjs tail",
     "d1-migrate": "node tools/wrangler.mjs d1-migrate",
     "postinstall": "npm ci --prefix topic-index --no-audit --no-fund && npm ci --prefix web --no-audit --no-fund",
-    "typecheck": "python3 tools/build-plugin-zip.py --bundle && tsc --noEmit",
+    "typecheck": "python3 tools/build-plugin-zip.py --bundle && npm run web:build && tsc --noEmit",
     "test": "vitest run && python3 -m unittest discover -s test/scripts",
-    "web:build": "npm run build --prefix web",
+    "web:build": "npm run build --prefix web && node tools/bundle-app.mjs",
     "cf-typegen": "wrangler types -c wrangler.example.jsonc",
     "plugin:zip": "python3 tools/build-plugin-zip.py",
     "plugin:sync": "python3 tools/sync-plugin-libs.py"

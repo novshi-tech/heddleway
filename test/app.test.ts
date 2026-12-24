@@ -16,6 +16,20 @@ async function cookie(userId: string) {
   return `__Host-gw-session=${token}`;
 }
 
+/** A session issued long enough ago that opening a page extends it. */
+async function agedCookie(userId: string) {
+  const now = Math.floor(Date.now() / 1000);
+  const token = await new SignJWT({ name: "山田 花子", auth: now - 3 * 3600 })
+    .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+    .setIssuer(BASE)
+    .setAudience(`${BASE}/session`)
+    .setSubject(userId)
+    .setIssuedAt(now - 2 * 3600)
+    .setExpirationTime(now + 60)
+    .sign(new TextEncoder().encode(env.SIGNING_KEY));
+  return `__Host-gw-session=${token}`;
+}
+
 async function get(path: string, userId: string | null = "user-1") {
   return SELF.fetch(`${BASE}${path}`, { headers: userId ? { cookie: await cookie(userId) } : {}, redirect: "manual" });
 }
@@ -46,13 +60,20 @@ describe("The app's page", () => {
     expect(res.headers.get("location")).toBe(`/login?next=${encodeURIComponent("/app/lists?q=a")}`);
   });
 
-  it("tells the admin what to do on a deployment without the assets", async () => {
-    const ctx = createExecutionContext();
-    const request = new Request(`${BASE}/app`, { headers: { cookie: await cookie("user-1") } }) as Parameters<typeof worker.fetch>[0];
-    const res = await worker.fetch(request, { ...env, ASSETS: undefined } as unknown as Env, ctx);
-    await waitOnExecutionContext(ctx);
-    expect(res.status).toBe(503);
-    expect(await res.text()).toContain("<code>assets</code>");
+  it("loads its scripts and styles from the Worker, to be kept for good, and nobody's cookie with them", async () => {
+    const body = await (await get("/app")).text();
+    const files = [...body.matchAll(/(?:src|href)="(\/app-assets\/[^"]+)"/g)].map((m) => m[1]);
+    expect(files.map((f) => f.split(".").at(-1)).sort()).toEqual(["css", "js"]);
+    const old = await agedCookie("user-1");
+    for (const path of files) {
+      const res = await SELF.fetch(`${BASE}${path}`, { headers: { cookie: old } });
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("content-type")).toBe(path.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8");
+      expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      expect(res.headers.get("set-cookie")).toBeNull();
+      expect((await res.text()).length).toBeGreaterThan(1000);
+    }
+    for (const path of ["/app-assets/none.js", "/app-assets/constructor", "/app-assets/"]) expect((await get(path)).status, path).toBe(404);
   });
 });
 
@@ -108,16 +129,7 @@ describe("/ui/api/me", () => {
 
   it("extends the session, as opening a page does", async () => {
     expect((await get("/ui/api/me")).headers.get("set-cookie")).toBeNull();
-    const now = Math.floor(Date.now() / 1000);
-    const token = await new SignJWT({ name: "山田 花子", auth: now - 3 * 3600 })
-      .setProtectedHeader({ alg: "HS256", typ: "JWT" })
-      .setIssuer(BASE)
-      .setAudience(`${BASE}/session`)
-      .setSubject("user-1")
-      .setIssuedAt(now - 2 * 3600)
-      .setExpirationTime(now + 60)
-      .sign(new TextEncoder().encode(env.SIGNING_KEY));
-    const res = await SELF.fetch(`${BASE}/ui/api/me`, { headers: { cookie: `__Host-gw-session=${token}` } });
+    const res = await SELF.fetch(`${BASE}/ui/api/me`, { headers: { cookie: await agedCookie("user-1") } });
     expect(res.status).toBe(200);
     expect(res.headers.get("set-cookie")).toContain("__Host-gw-session=");
   });
