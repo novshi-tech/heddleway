@@ -173,6 +173,8 @@ npm test          # Worker のテストと、スキルのスクリプトのテ�
 
 トピック索引は `topic-index/` の中で別のパッケージになっています。ルートの `npm install` が `topic-index/` の依存も入れます(Worker がトピック索引を一緒にバンドルするため)。トピック索引のテストは `cd topic-index && npm test`(詳しくは [topic-index/CLAUDE.md](topic-index/CLAUDE.md))。
 
+画面のシングルページアプリ([docs/adr/0017](docs/adr/0017-single-page-app.md))は `web/` にあります。これも別のパッケージで、依存はルートの `npm install` が入れます。`npm run dev` と `npm run deploy` がビルドして、Worker が `/app` で返します。画面だけを直すときは、`npm run dev` を動かしたまま `cd web && npm run dev` を使うと、変更がすぐ反映されます(サインインは `npm run dev` の画面で済ませておきます)。テストは `cd web && npm test`。
+
 ## License
 
 [MIT](LICENSE).

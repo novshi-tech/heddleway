@@ -13,7 +13,8 @@
 // instead of picking a deployment by accident.
 //
 // Before a deploy, the plugins under plugins/ are zipped into dist/plugins.js, which the
-// Worker bundles, so that the web UI offers the skills of the version it runs.
+// Worker bundles, so that the web UI offers the skills of the version it runs, and the
+// single-page app is built from web/ into web/dist (docs/adr/0017).
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -49,6 +50,16 @@ if (command === "deploy" || command === "versions") {
 if ((command === "deploy" || command === "versions") && !existsSync(join(root, "topic-index", "node_modules"))) {
   console.error("topic-index/node_modules is missing: run npm install at the repository root first");
   process.exit(2);
+}
+
+// The single-page app that the config's "assets" point to; web/ also has its own dependencies.
+if (command === "deploy" || command === "versions") {
+  if (!existsSync(join(root, "web", "node_modules"))) {
+    console.error("web/node_modules is missing: run npm install at the repository root first");
+    process.exit(2);
+  }
+  const built = spawnSync("npm", ["run", "web:build"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+  if (built.status !== 0) process.exit(built.status ?? 1);
 }
 
 const args = command === "d1-migrate" ? ["d1", "migrations", "apply", "MURMUR_DB", "--remote", ...rest] : [command, ...rest];

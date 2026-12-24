@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+/* The colors of the server-rendered pages (src/web/layout.ts), as tokens for the components. */
+:root {
+  color-scheme: light dark;
+  --background: #ffffff;
+  --surface: #f5f7f9;
+  --foreground: #17212b;
+  --muted: #55636f;
+  --border: #dde3e8;
+  --input: #c3ccd4;
+  --brand: #24425e;
+  --primary: #1f5687;
+  --primary-foreground: #ffffff;
+  --selected: #e6eff7;
+  --danger: #a8232b;
+  --ring: #2f7fd1;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #161c22;
+    --surface: #1f272f;
+    --foreground: #e4e9ee;
+    --muted: #9aa8b5;
+    --border: #34404b;
+    --input: #4a5865;
+    --brand: #35608a;
+    --primary: #9cc3e8;
+    --primary-foreground: #0f1a24;
+    --selected: #26384a;
+    --danger: #f08a8f;
+    --ring: #7db7f0;
+  }
+}
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-brand: var(--brand);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-selected: var(--selected);
+  --color-danger: var(--danger);
+  --color-ring: var(--ring);
+  --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+}
+@layer base {
+  * { border-color: var(--border); }
+  body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 13px; line-height: 1.5; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+}

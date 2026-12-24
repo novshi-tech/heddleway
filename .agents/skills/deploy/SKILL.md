@@ -24,7 +24,7 @@ wrangler は直接呼ばず、名前を付けてラッパーから呼ぶ。中�
      - `deployments/` がない、または空なら、設定のリポジトリがあるかユーザーに聞き、あれば `git clone <設定のリポジトリ> deployments` する。
      - `deployments/` にファイルはあるがリポジトリになっていなければ、リポジトリで管理するよう勧める。ユーザーが private リポジトリを作ったら、`git -C deployments init`、リモートの追加、最初のコミットとプッシュを手伝う(プッシュはユーザーの確認を取ってから)。
      - 設定のリポジトリにまだプッシュしていない変更やコミットしていない変更があれば(`git -C deployments status`)、デプロイの前にユーザーに知らせる。
-   - リポジトリの直下に古い形の `wrangler.jsonc` があれば、`deployments/<名前>.jsonc` へ移す(`$schema` と `main` のパスの先頭に `../` を付ける)。名前はユーザーに決めてもらう。
+   - リポジトリの直下に古い形の `wrangler.jsonc` があれば、`deployments/<名前>.jsonc` へ移す(`$schema`・`main`・`assets` の `directory` のパスの先頭に `../` を付ける)。名前はユーザーに決めてもらう。
    - `npx wrangler whoami` で Cloudflare にログインしているか。していなければ、ユーザーに `npx wrangler login` を実行してもらう(ブラウザが要る。GUI のないマシンでは、SSH のポート転送で 8976 を通す)。
 2. ユーザーに決めてもらう。推測で埋めない。
    - デプロイの名前(`deployments/<名前>.jsonc` のファイル名。英小文字・数字・ハイフン)と、Worker の名前(`name`。同じ Cloudflare アカウントの中で、ほかのデプロイと違うもの)。
@@ -37,7 +37,7 @@ wrangler は直接呼ばず、名前を付けてラッパーから呼ぶ。中�
    - リダイレクト URI: `<PUBLIC_URL>/oauth/callback` と `<PUBLIC_URL>/login/callback`
    - 受け取るもの: クライアント ID と、Entra ならテナント ID。クライアントシークレットは会話に貼らせず、手順 4 で直接 `wrangler secret put` に入れてもらう。
 4. 設定とシークレット。
-   - 設定を `wrangler.example.jsonc` から作る。`$schema` と `main` のパスの先頭に `../` を付ける(`docs/deploy.md` の `sed` のとおり)。そのうえで、`name`、`PUBLIC_URL`、`ORGANIZATION_NAME`、`IDP_TYPE`、`OIDC_ISSUER`、`OIDC_CLIENT_ID`、`ALLOWED_TENANTS` / `ALLOWED_DOMAINS` を書く。Microsoft Graph を使うなら `MICROSOFT_TENANT_ID`。`SERVICES` は組み込みにないサービスがあるときだけ。Google では `ALLOWED_DOMAINS` を必ず指定する(空だと誰でもサインインできてしまう)。汎用の OIDC(`IDP_TYPE: "oidc"`)では `ALLOWED_ORGANIZATIONS`(必須)と、必要なら `OIDC_ORGANIZATION_CLAIM`(既定 `org`)・`IDP_NAME` を書く(docs/adr/0015)。
+   - 設定を `wrangler.example.jsonc` から作る。`$schema`・`main`・`assets` の `directory` のパスの先頭に `../` を付ける(`docs/deploy.md` の `sed` のとおり)。そのうえで、`name`、`PUBLIC_URL`、`ORGANIZATION_NAME`、`IDP_TYPE`、`OIDC_ISSUER`、`OIDC_CLIENT_ID`、`ALLOWED_TENANTS` / `ALLOWED_DOMAINS` を書く。Microsoft Graph を使うなら `MICROSOFT_TENANT_ID`。`SERVICES` は組み込みにないサービスがあるときだけ。Google では `ALLOWED_DOMAINS` を必ず指定する(空だと誰でもサインインできてしまう)。汎用の OIDC(`IDP_TYPE: "oidc"`)では `ALLOWED_ORGANIZATIONS`(必須)と、必要なら `OIDC_ORGANIZATION_CLAIM`(既定 `org`)・`IDP_NAME` を書く(docs/adr/0015)。
    - `npx wrangler kv namespace create OAUTH_KV` の結果の ID を `kv_namespaces` に書く。
    - シークレット: `OIDC_CLIENT_SECRET` はユーザーに対話で入れてもらう(`npm run secret -- <名前> put OIDC_CLIENT_SECRET`)。`SIGNING_KEY` と `ENCRYPTION_KEY` は `openssl rand -base64 32 | npm run secret -- <名前> put <KEY>` で作る。値を表示したり、ファイルに残したりしない。
    - OAuth の連携先は、クライアントごとに ID とシークレットが要る: `freee`、`google`(Google の 6 サービスで共通)、`microsoft`(Graph)、`slack`、`atlassian`(Jira・Confluence)、`x`。デプロイのあとに、管理者が Web 画面の「接続先の管理」→「OAuth のクライアント」で入れるのがおすすめ(デプロイし直さずに済む。`ADMINS` に管理者のユーザー ID が要る)。シークレット `OAUTH_<CLIENT>_CLIENT_ID` / `_CLIENT_SECRET` で入れてもよく、そちらが優先される。`docs/deploy.md` の「連携先を設定する」に従う。
@@ -58,8 +58,9 @@ wrangler は直接呼ばず、名前を付けてラッパーから呼ぶ。中�
 
 設定は合成せず、各デプロイのファイルに全部書いてある。ひな形 `wrangler.example.jsonc` の共通部分が変わったら、`deployments/` の全ファイルに同じ変更を入れる。
 
-- 照らし合わせるもの: `compatibility_date`、`compatibility_flags`、`observability`、`triggers`、`durable_objects`、`migrations`、`vars` のキー(値はデプロイごとに違うので、増えたキーだけ足す。既定値はひな形のもの)。
-- ひな形にないキーが残っていたら消す(例: 以前の版の `assets`。プラグインの zip は Worker 本体に同梱するようになった)。
+- 照らし合わせるもの: `compatibility_date`、`compatibility_flags`、`observability`、`triggers`、`assets`、`durable_objects`、`migrations`、`vars` のキー(値はデプロイごとに違うので、増えたキーだけ足す。既定値はひな形のもの)。
+- `assets` は画面(`/app`)の静的ファイル。`directory` は設定ファイルからの相対パスなので、`deployments/` の中では `"../web/dist"` と書く。以前の版の `assets`(プラグインの zip 用)が残っていたら、この内容に置き換える。
+- ひな形にないキーが残っていたら消す。
 - `migrations` は、ひな形にある tag をすべて、同じ順で持っていること。足りない tag を末尾に足す。既にある tag を書き換えたり消したりしない(Durable Object のデータを失う)。
 - 直したら、デプロイごとに `--dry-run` を通し、ユーザーにデプロイしてもらう。
 - 設定のリポジトリにコミットしてプッシュする(下の「設定の変更を残す」)。
