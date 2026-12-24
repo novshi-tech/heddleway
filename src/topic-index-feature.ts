@@ -123,6 +123,7 @@ export function topicIndexFeature(env: Env): Feature | null {
       isHome: (userId) => topicIndex.isHome(userId),
       action: (userId, page, ctx) => topicIndex.userAction(userId, page, ctx),
     },
+    ui: (userId, request, ctx) => topicIndex.ui(userId, request, ctx),
     // The suggestions as a view in the agent's conversation (the topic index's 0056, docs/adr/0012). The same
     // decisions are on the suggestions page under /features/topic-index/suggestions.
     mcpView: {

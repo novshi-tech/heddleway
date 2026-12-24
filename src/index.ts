@@ -21,7 +21,7 @@ import {
   home,
   connections,
 } from "./web/connections";
-import { APP_PATH, appPage, me, ME_PATH } from "./web/app";
+import { APP_PATH, appPage, featureApi, FEATURE_API_PATH, me, ME_PATH } from "./web/app";
 import { deleteClient, editClient, saveClient } from "./web/admin-clients";
 import { confirmDeleteApp, deleteApp, listAppsPage, previewApp, saveApp } from "./web/admin-apps";
 import { confirmDeletePlugin, deletePlugin, listPluginsPage, uploadPlugin } from "./web/admin-plugins";
@@ -64,6 +64,8 @@ const ROUTES: Route[] = [
   // The single-page app (docs/adr/0017) and the API its pages call with the session cookie.
   ["GET", APP_PATH, appPage],
   ["GET", ME_PATH, me],
+  ["GET", FEATURE_API_PATH, (request, env, [name, path], ctx) => featureApi(request, env, name, path, ctx)],
+  ["POST", FEATURE_API_PATH, (request, env, [name, path], ctx) => featureApi(request, env, name, path, ctx)],
   ["GET", "/connections", connections],
   ["GET", SETUP_PATH, setup],
   ["POST", SKILLS_SETTING_PATH, saveSkillsSetting],

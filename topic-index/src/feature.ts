@@ -10,6 +10,7 @@ import { AnthropicLlm } from './ingest/llm';
 import { createApp, type ConnectorHttp } from './http/app';
 import { kindOf, renderMyLists } from './http/my-lists';
 import { renderNow, renderSection, renderThread, tabs, type NowSection, type PageList } from './http/now';
+import { handleUi, type UiRequest, type UiResponse } from './http/ui';
 import { parseItemValue, renderSuggestions } from './http/suggestions-page';
 import type { ThreadOp } from './app/service';
 import type { ConnectionView } from './app/connections';
@@ -111,6 +112,8 @@ export interface TopicIndexHandlers {
    * 'suggestions' は提案の承認・却下、'threads/<ID>' は 1 タップの操作。戻り先（画面の根の下）を返す。ない経路は null
    */
   userAction(userId: string, page: { path: string; base: string; form: FormData }, ctx: ExecutionContext): Promise<{ location: string } | null>;
+  /** 画面（ゲートウェイの web/）が読み書きする JSON（0059）。ゲートウェイがサインインと同じオリジンを確かめて渡す。ない経路は null */
+  ui(userId: string, request: UiRequest, ctx: ExecutionContext): Promise<UiResponse | null>;
 }
 
 /** Queues の sendBatch の 1 回の上限（100 件） */
@@ -505,6 +508,12 @@ export function createTopicIndex(config: TopicIndexConfig, authenticate: Gateway
       const op = form.get('op');
       if (op === 'claim' || op === 'release' || op === 'acknowledge' || op === 'dismiss' || op === 'reopen') await ignoreDomainError(service.threadAction(userId, m[1]!, op as ThreadOp));
       return { location: `${base}/threads/${m[1]}` };
+    },
+
+    async ui(userId, request, ctx) {
+      const service = build(config);
+      if (request.method === 'GET' && request.path === 'now') freshenLater(config, service, userId, ctx);
+      return handleUi({ service, pageList, conversationUrl: lineTalkUrl, agentLaunchUrl: config.agentLaunchUrl, now: systemClock.now() }, userId, request);
     },
 
     async scheduled(ctx) {

@@ -14,6 +14,8 @@ const ME: Me = {
   features: [{ name: "topic-index", displayName: "トピック索引", enabled: true, home: true }],
 };
 
+const NOW = { at: "2026-12-24T00:00:00Z", lists: [], suggestions: 0, sections: { mine: [], attention: [], awaiting: [], triage: [] } };
+
 let answer: () => Response;
 function open(path: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -30,7 +32,8 @@ const links = () => menu().getAllByRole("link").map((a) => a.getAttribute("aria-
 
 beforeEach(() => {
   answer = () => Response.json(ME);
-  vi.stubGlobal("fetch", vi.fn(async () => answer()));
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => (path.endsWith("/topic-index/now") ? Response.json(NOW) : answer())));
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("scrollTo", () => {});
 });
 afterEach(() => {
@@ -97,6 +100,7 @@ describe("The menu", () => {
     await screen.findByRole("heading", { name: "今やること" });
     await userEvent.click(menu().getByRole("button", { name: "アカウント" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "サインアウト" }));
+    await vi.waitFor(() => expect(submit).toHaveBeenCalled());
     expect(submit.mock.contexts[0]).toMatchObject({ method: "post" });
     expect((submit.mock.contexts[0] as HTMLFormElement).getAttribute("action")).toBe("/logout");
   });
@@ -104,8 +108,8 @@ describe("The menu", () => {
 
 describe("A screen", () => {
   it("that is not built yet links to the page that does the job now", async () => {
-    open("/app/suggestions");
-    expect((await screen.findByRole("link", { name: "現在の画面を開く" })).getAttribute("href")).toBe("/features/topic-index/suggestions");
+    open("/app/lists");
+    expect((await screen.findByRole("link", { name: "現在の画面を開く" })).getAttribute("href")).toBe("/features/topic-index/lists");
   });
 
   it("that is not the user's, or does not exist, is not found", async () => {

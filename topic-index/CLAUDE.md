@@ -77,7 +77,7 @@ src/
   ports/gateway.ts  ゲートウェイの口（型と取り決めだけ。0023）。認証・本人の接続・上流を読む関数・同意。読める口の許可リストはゲートウェイの入口で固定し、ゲートウェイの中核が強制する
   api/           HTTP API の入力スキーマ
   auth/          Bearer の取り出し（確かめるのは口）と、ダミーの Webhook の署名
-  http/          経路（router.ts は app.ts が使う口だけの小さな仕組み）、参照専用の管理画面（admin.ts: /admin・timeline.html）、本人の「参加中のリスト」の画面の本文（my-lists.ts。0048）
+  http/          経路（router.ts は app.ts が使う口だけの小さな仕組み）、参照専用の管理画面（admin.ts: /admin・timeline.html）、本人の「参加中のリスト」の画面の本文（my-lists.ts。0048）、画面（ゲートウェイの `../web/`）が読み書きする JSON（ui.ts。0059。型は `../web/src/features/topic-index/api.ts` と揃える）
   feature.ts     組み立て（設定とゲートウェイの口だけで fetch / scheduled / queue を作る。env を読まない。入口はゲートウェイの側）
 scripts/         scenario CLI と、その部品（Node 専用。Worker には入らない）
 fixtures/<scenario>/  seed.json / signals.jsonl / expected.json / scenario.json / recordings/

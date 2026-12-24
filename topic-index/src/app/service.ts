@@ -716,7 +716,8 @@ export class TopicIndexService {
 
   /** 本人の「参加中のリスト」の画面の材料（0048）。見えるリストと、その開いているトピック。User を作らない（画面を開いただけでは名乗らない） */
   /** group: 同じ話題のトピックを 1 行にまとめる（今やることの画面。参加中のリストはリストごとに数えるのでまとめない。0056） */
-  async myLists(userId: string, opts: { group?: boolean } = {}) {
+  /** details: 行ごとの相手の名前と、完了にできるか（0059 の画面）。相手はマスタの名前だけで引く（一覧はシグナルを読まない。0047） */
+  async myLists(userId: string, opts: { group?: boolean; details?: boolean } = {}) {
     const { viewer, dir } = await this.viewer(userId);
     // 呼び方のない人の Contact は、名前がアドレスそのまま（Teams の ID など）で作られている（people.ts）。画面には出さず、名前なしにする
     const displayName = (r: { userId: string; contactId: string | null }) => {
@@ -733,6 +734,7 @@ export class TopicIndexService {
     // 画面は結び候補を出さないので、キーの索引を読まない（0052）
     let threads: ThreadItem[] = [];
     let suggestions = 0;
+    const details: Record<string, { counterparts: string[]; dismissible: boolean }> = {};
     if (lists.length > 0) {
       // 一覧と提案の数は同じ範囲（開いているトピック）から作る（0056）
       const store = this.deps.repo.projections;
@@ -740,8 +742,14 @@ export class TopicIndexService {
       const { p } = await this.scoped(store.listScope ? () => store.listScope!(req) : null);
       threads = listThreads(dir, viewer, p, { filter: 'open', group: opts.group });
       suggestions = listSuggestions(viewer, p, 'open').length;
+      if (opts.details) {
+        for (const t of threads) {
+          const names = [...t.counterpartContactIds.map((id) => contactName(dir, id)), ...t.counterpartAddresses.map((a) => (a.value.includes('@') ? a.value : ''))];
+          details[t.id] = { counterparts: names.filter((n) => n !== ''), dismissible: canDo(p, viewer, dir, t.id, 'dismiss') };
+        }
+      }
     }
-    return { name: dir.user(userId)?.name ?? '', lists, threads, suggestions };
+    return { name: dir.user(userId)?.name ?? '', lists, threads, suggestions, details };
   }
 
   /**
@@ -804,15 +812,10 @@ export class TopicIndexService {
         ? (view.timeline.find((e) => e.threadId === t.id && e.signal?.anchors.conversationId)?.signal?.anchors.conversationId ?? null)
         : null;
     // 画面からできる本人の操作（0056）。コアの操作を試して、今できる（入るイベントがある）ものだけ出す
-    const actions = (['claim', 'release', 'acknowledge', 'dismiss', 'reopen'] as const).filter((op) => {
-      try {
-        return threadOpEvents(p, viewer, dir, threadId, op).length > 0;
-      } catch (err) {
-        if (err instanceof DomainError) return false;
-        throw err;
-      }
-    });
-    return { view, shared: ds?.kind === 'service' && !!ds.shared, assigneeNames, counterparts, linked, entries, lineConversation, actions };
+    const actions = (['claim', 'release', 'acknowledge', 'dismiss', 'reopen'] as const).filter((op) => canDo(p, viewer, dir, threadId, op));
+    // このトピックへの、本人宛ての決めていない提案（0059 の決定 1）
+    const suggestions = listSuggestions(viewer, p, 'open').filter((s) => s.threadId === t.id);
+    return { suggestions, view, shared: ds?.kind === 'service' && !!ds.shared, assigneeNames, counterparts, linked, entries, lineConversation, actions };
   }
 
   /** 詳細の画面の 1 タップの操作（0056）。本人の操作として入れる。何もしなかったら false */
@@ -866,9 +869,9 @@ function entryText(e: TimelineEntry, userName: (id: string | null | undefined) =
     case 'claimed':
       return e.userId ? (e.userId === e.actorUserId ? `${by}担当した` : `${by}${userName(e.userId)}を担当にした`) : `${by}担当を外した`;
     case 'acknowledged':
-      return `${by}アテンションを外した`;
+      return `${by}アテンションを解除した`;
     case 'dismissed':
-      return `${by}片付けた${e.reason ? `(${e.reason})` : ''}`;
+      return `${by}完了にした${e.reason ? `(${e.reason})` : ''}`;
     case 'reopened':
       return `${by}再開した`;
     case 'retitled':
@@ -888,7 +891,7 @@ function entryText(e: TimelineEntry, userName: (id: string | null | undefined) =
         f.due !== undefined ? (f.due ? `期限 ${f.due}` : '期限なし') : null,
         f.holders !== undefined ? '担当者の変更' : null,
       ].filter((s): s is string => s !== null);
-      return `ソースの変更${parts.length > 0 ? `: ${parts.join('、')}` : ''}`;
+      return `参照元の変更${parts.length > 0 ? `: ${parts.join('、')}` : ''}`;
     }
     case 'overdue':
       return '返事の期限を過ぎた';
@@ -900,7 +903,17 @@ function entryText(e: TimelineEntry, userName: (id: string | null | undefined) =
 /** 詳細の画面の 1 タップの操作（0056） */
 export type ThreadOp = 'claim' | 'release' | 'acknowledge' | 'dismiss' | 'reopen';
 
-/** 1 タップの操作をコアの操作に読み替える。片付けの理由は画面から片付けたこと */
+/** その操作を今できるか（コアの操作を試して、入るイベントがあるか） */
+function canDo(p: Projections, viewer: Viewer, dir: Directory, threadId: string, op: ThreadOp): boolean {
+  try {
+    return threadOpEvents(p, viewer, dir, threadId, op).length > 0;
+  } catch (err) {
+    if (err instanceof DomainError) return false;
+    throw err;
+  }
+}
+
+/** 1 タップの操作をコアの操作に読み替える。完了にした理由は、画面から操作したこと */
 function threadOpEvents(p: Projections, viewer: Viewer, dir: Directory, threadId: string, op: ThreadOp): DraftEvent[] {
   switch (op) {
     case 'claim':
@@ -913,7 +926,7 @@ function threadOpEvents(p: Projections, viewer: Viewer, dir: Directory, threadId
     case 'acknowledge':
       return acknowledgeAttention(p, viewer, dir, { threadId });
     case 'dismiss':
-      return dismissThread(p, viewer, dir, { threadId, reason: '画面から片付けた' });
+      return dismissThread(p, viewer, dir, { threadId, reason: '画面から操作' });
     case 'reopen':
       return reopenThread(p, viewer, dir, { threadId });
   }

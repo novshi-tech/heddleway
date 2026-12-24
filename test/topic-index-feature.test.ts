@@ -276,6 +276,31 @@ describe("The topic index on", () => {
     expect((await post("/features/nothing/x", { cookie, origin })).status).toBe(404);
   });
 
+  it("answers the app's JSON to the signed-in user, and takes writes as JSON from the same origin only (docs/adr/0017)", async () => {
+    const cookie = await sessionCookie(bob);
+    const api = "/ui/api/features/topic-index";
+    const now = await call(on, `${api}/now`, { headers: { cookie } });
+    expect(now.status).toBe(200);
+    expect(now.headers.get("cache-control")).toBe("no-store");
+    expect(await now.json()).toMatchObject({ lists: [], suggestions: 0, sections: { mine: [], attention: [], awaiting: [], triage: [] } });
+    const anon = await call(on, `${api}/now`);
+    expect(anon.status).toBe(401);
+    expect(await anon.json()).toEqual({ error: "signed_out" });
+
+    const post = (headers: Record<string, string>, body = JSON.stringify({ op: "claim" }), path = `${api}/threads/thr_nope`) => call(on, path, { method: "POST", headers, body });
+    const type = { "content-type": "application/json" };
+    expect((await post({ cookie, ...type })).status).toBe(403);
+    expect((await post({ cookie, ...type, origin: "https://evil.example" })).status).toBe(403);
+    expect((await post({ ...type, origin })).status).toBe(401);
+    expect((await post({ cookie, origin, "content-type": "text/plain" })).status).toBe(415);
+    expect((await post({ cookie, origin, ...type }, "{")).status).toBe(400);
+    expect((await post({ cookie, origin, ...type })).status).toBe(404);
+    expect((await post({ cookie, origin, ...type }, "{}", `${api}/elsewhere`)).status).toBe(404);
+    expect((await call(on, `${api}/threads/thr_nope`, { headers: { cookie } })).status).toBe(404);
+    expect((await call(on, "/ui/api/features/murmur/now", { headers: { cookie } })).status).toBe(404);
+    expect((await call(env, `${api}/now`, { headers: { cookie } })).status).toBe(404);
+  });
+
   it("can be turned off from the home page", async () => {
     await vaultFor(env, bob).setConsent("topic-index", true);
     const cookie = await sessionCookie(bob);

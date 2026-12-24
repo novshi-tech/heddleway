@@ -28,7 +28,7 @@ describe('詳細の 1 タップの操作（0056）', () => {
     const after = await service.threadPage('u_alice', threadId);
     expect(after?.actions).toContain('reopen');
     expect(after?.actions).not.toContain('dismiss');
-    expect(after?.view.timeline.find((e) => e.kind === 'dismissed')?.reason).toBe('画面から片付けた');
+    expect(after?.view.timeline.find((e) => e.kind === 'dismissed')?.reason).toBe('画面から操作');
     // 見えない人には何もできない
     await expect(service.threadAction('u_eve', threadId, 'reopen')).rejects.toThrow(/not found/);
   });
@@ -38,7 +38,7 @@ describe('詳細の 1 タップの操作（0056）', () => {
     const html = renderThread({ base: '/f', thread: t as never, list: undefined, assigneeNames: [], counterparts: [], linked: [], entries: [], now: NOW, actions: ['claim', 'dismiss'] });
     expect(html).toContain('<form method="post" action="/f/threads/t1"');
     expect(html).toContain('<button name="op" value="claim">担当する</button>');
-    expect(html).toContain('<button class="quiet" name="op" value="dismiss">片付ける</button>');
+    expect(html).toContain('<button class="quiet" name="op" value="dismiss">完了にする</button>');
     expect(renderThread({ base: '/f', thread: t as never, list: undefined, assigneeNames: [], counterparts: [], linked: [], entries: [], now: NOW })).not.toContain('<form');
   });
 });

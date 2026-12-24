@@ -261,7 +261,7 @@ export function renderNow(input: NowInput): string {
     `<nav class="now-more">${line('awaiting', '返事待ち', s.awaiting.length, awaitingOverdue > 0 ? ` <span class="badge broken">期限切れ ${awaitingOverdue}</span>` : '')}${
       s.triage.length > 0 ? line('triage', '割当待ち', s.triage.length) : ''
     }</nav>`,
-    '<p class="hint">担当する・目を通した・片付けるは、トピックを開いた画面でできます。まとめて片付けたいときは、エージェント(Claude など)に提案を頼むと、ここで承認できます。</p>',
+    '<p class="hint">担当する・アテンションを解除・完了にするは、トピックを開いた画面でできます。まとめて完了にしたいときは、エージェント(Claude など)に提案を頼むと、ここで承認できます。</p>',
   );
   return `<div class="now">${parts.join('\n')}</div>`;
 }
@@ -338,8 +338,8 @@ export type ThreadAction = 'claim' | 'release' | 'acknowledge' | 'dismiss' | 're
 export const THREAD_ACTION_LABEL: Record<ThreadAction, string> = {
   claim: '担当する',
   release: '担当を外れる',
-  acknowledge: '目を通した',
-  dismiss: '片付ける',
+  acknowledge: 'アテンションを解除',
+  dismiss: '完了にする',
   reopen: '再開する',
 };
 
@@ -364,7 +364,7 @@ export function renderThread(input: ThreadPageInput): string {
   if (t.source?.due) facts.push(`期限: ${formatDay(t.source.due, timeZone)}`);
   if (t.replyExpectedBy) facts.push(`返事の期限: ${formatWhen(t.replyExpectedBy, input.now, timeZone)}${t.overdue ? '(過ぎています)' : ''}`);
   if (input.counterparts.length > 0) facts.push(`相手: ${input.counterparts.join('、')}`);
-  const state = t.dismissed ? '片付け済み' : t.closedAtSource ? 'ソースで完了' : null;
+  const state = t.dismissed ? '完了' : t.closedAtSource ? '参照元で完了' : null;
   const badges = [
     ...t.myTurn.map((r) => `<span class="badge">${REASON_LABEL[r]}</span>`),
     ...(t.awaiting ? ['<span class="badge">返事待ち</span>'] : []),
@@ -391,7 +391,7 @@ export function renderThread(input: ThreadPageInput): string {
       ? `<h2>${heading}</h2>\n<ul class="list">${ls
           .map(
             (l) =>
-              `<li><div class="row-main"><a class="row-title" href="${esc(`${input.base}/threads/${encodeURIComponent(l.id)}`)}">${esc(l.title)}</a><p class="row-sub">${esc(l.listName)}${l.dismissed ? ' · 片付け済み' : ''}</p></div><div class="row-actions">${l.myTurn.map((r) => `<span class="badge">${REASON_LABEL[r]}</span>`).join('')}</div></li>`,
+              `<li><div class="row-main"><a class="row-title" href="${esc(`${input.base}/threads/${encodeURIComponent(l.id)}`)}">${esc(l.title)}</a><p class="row-sub">${esc(l.listName)}${l.dismissed ? ' · 完了' : ''}</p></div><div class="row-actions">${l.myTurn.map((r) => `<span class="badge">${REASON_LABEL[r]}</span>`).join('')}</div></li>`,
           )
           .join('\n')}</ul>`
       : '';

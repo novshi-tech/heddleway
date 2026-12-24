@@ -1,8 +1,9 @@
 import { organizationName } from "../config";
-import { features } from "../features";
+import { feature, features } from "../features";
 import { tunnelEnabled } from "../tunnel";
 import { vaultFor } from "../vault";
-import { isAdmin, redirect, session } from "./session";
+import { escape } from "./html";
+import { isAdmin, redirect, sameOrigin, session, type Session } from "./session";
 
 // The single-page app (docs/adr/0017). Its files are built from web/ and served as static assets
 // without running the Worker; the Worker answers /app and everything under it with the app's page,
@@ -11,6 +12,7 @@ import { isAdmin, redirect, session } from "./session";
 
 export const APP_PATH = /^\/app(?:\/.*)?$/;
 export const ME_PATH = "/ui/api/me";
+export const FEATURE_API_PATH = /^\/ui\/api\/features\/([a-z0-9][a-z0-9-]*)\/([A-Za-z0-9_\/-]+)$/;
 
 const CSP = [
   "default-src 'none'",
@@ -30,10 +32,13 @@ export async function appPage(request: Request, env: Env): Promise<Response> {
   const assets = (env as { ASSETS?: Fetcher }).ASSETS;
   if (!assets) return new Response("not found", { status: 404 });
   const url = new URL(request.url);
-  if (!(await session(request, env))) return redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`);
+  const user = await session(request, env);
+  if (!user) return redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`);
   const file = await assets.fetch(new URL("/app.html", url));
   if (!file.ok) return new Response("not found", { status: 404 });
-  return new Response(file.body, {
+  // Whose page this is, so that the app shows what it kept on this device only to the same user.
+  const body = (await file.text()).replace("</head>", () => `<meta name="user" content="${escape(user.sub)}"></head>`);
+  return new Response(body, {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy": CSP,
@@ -45,14 +50,25 @@ export async function appPage(request: Request, env: Env): Promise<Response> {
   });
 }
 
+// The signed-in user, or the answer that sends the app back to the sign-in. The app names the user its page
+// was served for (`x-user`): after someone else signs in from another tab, an old page neither shows nor
+// changes the new user's data, and loads itself again.
+async function appUser(request: Request, env: Env): Promise<Session | Response> {
+  const user = await session(request, env);
+  if (!user) return json({ error: "signed_out" }, 401);
+  const expected = request.headers.get("x-user");
+  if (expected !== null && expected !== encodeURIComponent(user.sub)) return json({ error: "user_changed" }, 409);
+  return user;
+}
+
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { "cache-control": "no-store" } });
 }
 
 // Who is signed in and what the menu offers. The app's type for it is `Me` in web/src/lib/api.ts.
 export async function me(request: Request, env: Env): Promise<Response> {
-  const user = await session(request, env);
-  if (!user) return json({ error: "signed_out" }, 401);
+  const user = await appUser(request, env);
+  if (user instanceof Response) return user;
   const vault = vaultFor(env, user.sub);
   return json({
     user: { id: user.sub, name: user.name },
@@ -69,4 +85,25 @@ export async function me(request: Request, env: Env): Promise<Response> {
       })),
     ),
   });
+}
+
+// The API a feature offers to its screens (Feature.ui).
+export async function featureApi(request: Request, env: Env, name: string, path: string, ctx: ExecutionContext): Promise<Response> {
+  const f = feature(env, name);
+  if (!f?.ui || name !== f.name) return json({ error: "not_found" }, 404);
+  const method = request.method === "POST" ? "POST" : "GET";
+  if (method === "POST" && !sameOrigin(request, env)) return json({ error: "forbidden" }, 403);
+  const user = await appUser(request, env);
+  if (user instanceof Response) return user;
+  let body: unknown;
+  if (method === "POST") {
+    if (!(request.headers.get("content-type") ?? "").startsWith("application/json")) return json({ error: "json_only" }, 415);
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "invalid" }, 400);
+    }
+  }
+  const result = await f.ui(user.sub, { method, path, body }, ctx);
+  return result ? json(result.body, result.status) : json({ error: "not_found" }, 404);
 }
