@@ -40,7 +40,7 @@ wrangler は直接呼ばず、名前を付けてラッパーから呼ぶ。中�
    - 設定を `wrangler.example.jsonc` から作る。`$schema`・`main`・`assets` の `directory` のパスの先頭に `../` を付ける(`docs/deploy.md` の `sed` のとおり)。そのうえで、`name`、`PUBLIC_URL`、`ORGANIZATION_NAME`、`IDP_TYPE`、`OIDC_ISSUER`、`OIDC_CLIENT_ID`、`ALLOWED_TENANTS` / `ALLOWED_DOMAINS` を書く。Microsoft Graph を使うなら `MICROSOFT_TENANT_ID`。`SERVICES` は組み込みにないサービスがあるときだけ。Google では `ALLOWED_DOMAINS` を必ず指定する(空だと誰でもサインインできてしまう)。汎用の OIDC(`IDP_TYPE: "oidc"`)では `ALLOWED_ORGANIZATIONS`(必須)と、必要なら `OIDC_ORGANIZATION_CLAIM`(既定 `org`)・`IDP_NAME` を書く(docs/adr/0015)。
    - `npx wrangler kv namespace create OAUTH_KV` の結果の ID を `kv_namespaces` に書く。
    - シークレット: `OIDC_CLIENT_SECRET` はユーザーに対話で入れてもらう(`npm run secret -- <名前> put OIDC_CLIENT_SECRET`)。`SIGNING_KEY` と `ENCRYPTION_KEY` は `openssl rand -base64 32 | npm run secret -- <名前> put <KEY>` で作る。値を表示したり、ファイルに残したりしない。
-   - OAuth の連携先は、クライアントごとに ID とシークレットが要る: `freee`、`google`(Google の 6 サービスで共通)、`microsoft`(Graph)、`slack`、`atlassian`(Jira・Confluence)、`x`。デプロイのあとに、管理者が Web 画面の「接続先の管理」→「OAuth のクライアント」で入れるのがおすすめ(デプロイし直さずに済む。`ADMINS` に管理者のユーザー ID が要る)。シークレット `OAUTH_<CLIENT>_CLIENT_ID` / `_CLIENT_SECRET` で入れてもよく、そちらが優先される。`docs/deploy.md` の「連携先を設定する」に従う。
+   - OAuth の連携先は、クライアントごとに ID とシークレットが要る: `freee`、`google`(Google の 6 サービスで共通)、`microsoft`(Graph)、`slack`、`atlassian`(Jira・Confluence)、`x`。デプロイのあとに、管理者が Web 画面の「サービス管理」でサービスを選び、「OAuth クライアント」に入れるのがおすすめ(デプロイし直さずに済む。`ADMINS` に管理者のユーザー ID が要る)。シークレット `OAUTH_<CLIENT>_CLIENT_ID` / `_CLIENT_SECRET` で入れてもよく、そちらが優先される。`docs/deploy.md` の「連携先を設定する」に従う。
 5. デプロイする。
    - 先に `npm ci`、`npm run typecheck`、`npm test` を通す。
    - 設定の共通部分が、ひな形と合っているかを確かめる(下の「新しい版に上げるとき」)。
@@ -49,7 +49,7 @@ wrangler は直接呼ばず、名前を付けてラッパーから呼ぶ。中�
    - 失敗したら、エラーをそのまま見せる。`SERVICES` の検証エラー(`invalid service name`、`must be https`、`unsupported auth`)は `src/config.ts` の `parseServices` が出している。
 6. 動作を確かめる。
    - `<PUBLIC_URL>/` をユーザーに開いてもらい、サインインと認証情報の登録ができるか見てもらう。
-   - コネクタとプラグインの入れ方は、Web 画面の「Claude につなぐ」(`<PUBLIC_URL>/setup`)にまとまっている。利用者にはそこを案内する。業務向けのプラグイン(別のリポジトリのもの)を配るなら、管理者が「プラグインの配布」(`<PUBLIC_URL>/admin/plugins`)に zip を追加する。
+   - コネクタとプラグインの入れ方は、Web 画面の「接続・連携」(`<PUBLIC_URL>/app/connections`)の「エージェント連携」にまとまっている。利用者にはそこを案内する。業務向けのプラグイン(別のリポジトリのもの)を配るなら、管理者が「プラグイン管理」(`<PUBLIC_URL>/app/admin/plugins`)に zip を追加する。
    - Claude にコネクタ `<PUBLIC_URL>/mcp` を追加してもらう(Pro / Max は個人の設定、Team / Enterprise は Owner が組織の設定)。コネクタの名前は組織が分かるものにする(ほかの組織のゲートウェイと並べてつなぐことがあるので)。組織が契約している Claude には、その組織のゲートウェイだけをつなぐよう勧める(README の「複数の組織で使う」)。
    - プラグイン `heddleway` を入れてもらう(README の「スキル(プラグイン)」)。Team / Enterprise では、コード実行のネットワーク設定でゲートウェイのドメインを許可する必要がある。
    - 調べるときは `npm run tail -- <名前> --format json` をバックグラウンドで流して、ユーザーに操作を再現してもらう。
@@ -59,7 +59,7 @@ wrangler は直接呼ばず、名前を付けてラッパーから呼ぶ。中�
 設定は合成せず、各デプロイのファイルに全部書いてある。ひな形 `wrangler.example.jsonc` の共通部分が変わったら、`deployments/` の全ファイルに同じ変更を入れる。
 
 - 照らし合わせるもの: `compatibility_date`、`compatibility_flags`、`observability`、`triggers`、`assets`、`durable_objects`、`migrations`、`vars` のキー(値はデプロイごとに違うので、増えたキーだけ足す。既定値はひな形のもの)。
-- `assets` は画面(`/app`)の静的ファイル。`directory` は設定ファイルからの相対パスなので、`deployments/` の中では `"../web/dist"` と書く。以前の版の `assets`(プラグインの zip 用)が残っていたら、この内容に置き換える。
+- `assets` は画面(`/app`)の静的ファイルで、必須(ないと画面の代わりに 503 のページになる)。`directory` は設定ファイルからの相対パスなので、`deployments/` の中では `"../web/dist"` と書く。以前の版の `assets`(プラグインの zip 用)が残っていたら、この内容に置き換える。
 - ひな形にないキーが残っていたら消す。
 - `migrations` は、ひな形にある tag をすべて、同じ順で持っていること。足りない tag を末尾に足す。既にある tag を書き換えたり消したりしない(Durable Object のデータを失う)。
 - 直したら、デプロイごとに `--dry-run` を通し、ユーザーにデプロイしてもらう。

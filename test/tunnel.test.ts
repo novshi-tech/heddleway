@@ -67,6 +67,12 @@ async function pair(owner: string, name = "boid", local?: Local, callback: strin
   return { id: polled.body.service_id, local };
 }
 
+/** The app's API (docs/adr/0017). */
+async function uiPost(path: string, body: unknown, userId: string) {
+  const headers = { cookie: await cookie(userId), origin: ORIGIN, "content-type": "application/json" };
+  return SELF.fetch(`${BASE}/ui/api/${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+}
+
 async function assertion(local: Local, serviceId: string, overrides: { nonce?: string; aud?: string; iss?: string } = {}) {
   const nonce = overrides.nonce ?? ((await (await postJson("/tunnel/challenge", {})).json()) as { challenge: string }).challenge;
   return new SignJWT({ nonce })
@@ -191,7 +197,7 @@ describe("pairing", () => {
     const started = await startPairing(local, "board");
     const clash = await ownerPost("/pair", { code: started.code, name: "board", decision: "approve" }, owner);
     expect(clash.status).toBe(409);
-    expect(await clash.text()).toContain("このゲートウェイのサービスの名前");
+    expect(await clash.text()).toContain("ゲートウェイのサービスで使用している名前");
     // The owner picks another name on the same code.
     expect((await ownerPost("/pair", { code: started.code, name: "my-board", decision: "approve" }, owner)).status).toBe(303);
   });
@@ -331,7 +337,7 @@ describe("relaying", () => {
 
     const conn = await connect(local, id);
     expect((await call(owner, id, "boid", "/jobs")).status).toBe(200);
-    expect((await ownerPost(`/local-services/${id}/delete`, {}, owner)).headers.get("location")).toBe("/connections?local_removed=1");
+    expect((await uiPost(`settings/local-services/${id}/delete`, {}, owner)).status).toBe(200);
     await until(() => conn.closed() !== null);
     expect(conn.closed()!.code).toBe(4003);
     expect((await call(owner, id, "boid", "/jobs")).status).toBe(403);
@@ -341,12 +347,12 @@ describe("relaying", () => {
   it("lets only the owner or an admin remove a service", async () => {
     const owner = user();
     const { id } = await pair(owner, "boid");
-    expect((await ownerPost(`/local-services/${id}/delete`, {}, user())).headers.get("location")).toBe("/connections?local_removed=1");
-    const listed = await SELF.fetch(`${BASE}/`, { headers: { cookie: await cookie(owner) } });
-    expect(await listed.text()).toContain(`id="r-${id}"`);
-    const admin = await SELF.fetch(`${BASE}/admin/local-services`, { headers: { cookie: await cookie("admin-user") } });
-    expect(await admin.text()).toContain(`id="r-${id}"`);
-    expect((await ownerPost(`/local-services/${id}/delete`, {}, "admin-user")).headers.get("location")).toBe("/admin/local-services?removed=1");
+    const owned = async () => ((await (await SELF.fetch(`${BASE}/ui/api/settings/local-services`, { headers: { cookie: await cookie(owner) } })).json()) as { services: { id: string }[] }).services.map((l) => l.id);
+    await uiPost(`settings/local-services/${id}/delete`, {}, user());
+    expect((await uiPost(`admin/local-services/${id}/delete`, {}, user())).status).toBe(404);
+    expect(await owned()).toEqual([id]);
+    expect((await uiPost(`admin/local-services/${id}/delete`, {}, "admin-user")).status).toBe(200);
+    expect(await owned()).toEqual([]);
   });
 
   it("drops a connection that breaks the protocol", async () => {
@@ -448,15 +454,13 @@ describe("calling back", () => {
     const conn = await connect(local, id);
     expect((await callBack(conn, { method: "GET", service: "board", path: "/v1/projects" })).status).toBe(403);
 
-    const settings = await SELF.fetch(`${BASE}/local-services/${id}`, { headers: { cookie: await cookie(owner) } });
-    expect(await settings.text()).toContain('value="board"');
-    expect((await ownerPost(`/local-services/${id}`, { callback: "board" }, owner)).status).toBe(303);
+    expect((await uiPost(`settings/local-services/${id}`, { callback: ["board"] }, owner)).status).toBe(200);
     expect((await callBack(conn, { method: "GET", service: "board", path: "/v1/projects" })).status).toBe(200);
     // Another user cannot change it.
-    expect((await ownerPost(`/local-services/${id}`, { callback: "board" }, user())).headers.get("location")).toBe("/connections");
+    expect((await uiPost(`settings/local-services/${id}`, { callback: [] }, user())).status).toBe(404);
+    expect((await callBack(conn, { method: "GET", service: "board", path: "/v1/projects" })).status).toBe(200);
 
-    const form = new URLSearchParams();
-    await SELF.fetch(`${BASE}/local-services/${id}`, { method: "POST", headers: { cookie: await cookie(owner), origin: ORIGIN }, body: form, redirect: "manual" });
+    expect((await uiPost(`settings/local-services/${id}`, { callback: [] }, owner)).status).toBe(200);
     expect((await callBack(conn, { method: "GET", service: "board", path: "/v1/projects" })).status).toBe(403);
     await hangUp(conn);
   });

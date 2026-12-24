@@ -46,12 +46,41 @@ describe("The app's page", () => {
     expect(res.headers.get("location")).toBe(`/login?next=${encodeURIComponent("/app/lists?q=a")}`);
   });
 
-  it("is not found on a deployment without the assets, which works as before", async () => {
+  it("tells the admin what to do on a deployment without the assets", async () => {
     const ctx = createExecutionContext();
     const request = new Request(`${BASE}/app`, { headers: { cookie: await cookie("user-1") } }) as Parameters<typeof worker.fetch>[0];
     const res = await worker.fetch(request, { ...env, ASSETS: undefined } as unknown as Env, ctx);
     await waitOnExecutionContext(ctx);
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(503);
+    expect(await res.text()).toContain("<code>assets</code>");
+  });
+});
+
+describe("The addresses from before the app", () => {
+  it("lead to the app's screens, signed in or not", async () => {
+    const moves: Record<string, string> = {
+      "/": "/app",
+      "/connections": "/app/connections",
+      "/connections/abc/delete": "/app/connections",
+      "/connections/new": "/app/connections?add=",
+      "/connections/new/board": "/app/connections?add=board",
+      "/setup": "/app/connections",
+      "/grants/abc/revoke": "/app/connections",
+      "/local-services/abc": "/app/connections",
+      "/admin/services": "/app/admin/services",
+      "/admin/services/new": "/app/admin/services",
+      "/admin/clients/google": "/app/admin/services",
+      "/admin/apps": "/app/admin/apps",
+      "/admin/local-services": "/app/admin/local-services",
+      "/admin/plugins": "/app/admin/plugins",
+    };
+    for (const [from, to] of Object.entries(moves)) {
+      for (const user of ["user-1", null]) {
+        const res = await get(from, user);
+        expect([res.status, res.headers.get("location")], from).toEqual([303, to]);
+      }
+    }
+    for (const path of ["/admin", "/admin/nothing", "/admin/constructor", "/connections/new/%2F%2Fevil.example", "/setups"]) expect((await get(path)).status, path).toBe(404);
   });
 });
 
@@ -101,7 +130,7 @@ describe("/ui/api/me", () => {
       displayName: `機能 ${name}`,
       consentText: "",
       consentCallbackPath: "/callback",
-      userPage: { linkText: "", render: async () => null, isHome },
+      isHome,
       fetch: async () => new Response(null),
     });
 

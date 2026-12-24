@@ -1,4 +1,4 @@
-import { RUN_ACCEPTED_PROMPT } from './suggestions-page';
+import { RUN_ACCEPTED_PROMPT } from './suggestions';
 
 // エージェントの会話の中に出す、提案の承認の画面（0056 の決定 3。MCP Apps のビュー）。
 // ゲートウェイが MCP のツール 1 つと `ui://` のリソースとして出す（ゲートウェイの docs/adr/0012）。中身は PWA の提案の画面と同じで、

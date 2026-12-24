@@ -6,32 +6,16 @@ import { jwks, JWKS_PATH } from "./identity";
 import { mcpHandler } from "./mcp";
 import { API_PREFIX, handleProxy } from "./proxy";
 import { challenge, CHALLENGE_PATH, CONNECT_PATH, OWNER_PAIR_PATH, PAIR_PATH, PAIR_STATUS_PATH, pairingStatus, tunnelConnect, startPairing } from "./tunnel";
-import { confirmDeleteService, deleteService, editService, listServices, newService, saveService } from "./web/admin";
-import { APP_JS_PATH, appJs } from "./web/assets";
-import { icon, ICON_PATH, manifest, MANIFEST_PATH, PWA_JS_PATH, pwaJs, SW_PATH, swJs } from "./web/pwa";
-import {
-  addCredential,
-  chooseService,
-  confirmDelete,
-  CONNECT_CALLBACK_PATH,
-  connectCallback,
-  connectForm,
-  connectStart,
-  deleteCredential,
-  home,
-  connections,
-} from "./web/connections";
+import { downloadPlugin } from "./web/agent";
+import { icon, ICON_PATH, manifest, MANIFEST_PATH, SW_PATH, swJs } from "./web/pwa";
+import { CONNECT_CALLBACK_PATH, connectCallback } from "./web/connections";
 import { APP_PATH, appPage, featureApi, FEATURE_API_PATH, me, ME_PATH } from "./web/app";
 import { ADMIN_API_PATH, adminApi } from "./web/admin-api";
 import { SETTINGS_API_PATH, settingsApi } from "./web/settings-api";
-import { deleteClient, editClient, saveClient } from "./web/admin-clients";
-import { confirmDeleteApp, deleteApp, listAppsPage, previewApp, saveApp } from "./web/admin-apps";
-import { confirmDeletePlugin, deletePlugin, listPluginsPage, uploadPlugin } from "./web/admin-plugins";
-import { consentPage, consentSubmit, disableFeature, userPage, userPageAction } from "./web/features";
-import { confirmRevoke, revoke } from "./web/grants";
-import { adminPage as adminLocalServices, confirmRemove as confirmRemoveLocal, pairPage, pairSubmit, remove as removeLocal, settingsPage, settingsSubmit } from "./web/tunnel";
-import { login, LOGIN_CALLBACK_PATH, loginCallback, logout, renewedSessionCookie, SESSION_COOKIE } from "./web/session";
-import { downloadPlugin, saveSkillsSetting, setup, SETUP_PATH, SKILLS_SETTING_PATH } from "./web/setup";
+import { consentPage, consentSubmit } from "./web/features";
+import { moved, MOVED_PATH, movedFeature } from "./web/moved";
+import { pairPage, pairSubmit } from "./web/pair";
+import { login, LOGIN_CALLBACK_PATH, loginCallback, logout, redirect, renewedSessionCookie, SESSION_COOKIE } from "./web/session";
 
 import "./topic-index-feature";
 
@@ -57,12 +41,11 @@ const ROUTES: Route[] = [
   ["GET", "/authorize", authorizeGet],
   ["POST", "/authorize", authorizePost],
   ["GET", MCP_CALLBACK_PATH, authorizeCallback],
-  ["GET", APP_JS_PATH, () => appJs()],
-  ["GET", PWA_JS_PATH, () => pwaJs()],
   ["GET", SW_PATH, () => swJs()],
   ["GET", MANIFEST_PATH, (_, env) => manifest(env)],
   ["GET", ICON_PATH, (_, __, [size]) => icon(size)],
-  ["GET", "/", home],
+  // The app decides which of its screens comes first, and sends signed-out users to the sign-in.
+  ["GET", "/", () => redirect("/app")],
   // The single-page app (docs/adr/0017) and the API its pages call with the session cookie.
   ["GET", APP_PATH, appPage],
   ["GET", ME_PATH, me],
@@ -72,60 +55,23 @@ const ROUTES: Route[] = [
   ["POST", ADMIN_API_PATH, (request, env, [path]) => adminApi(request, env, path)],
   ["GET", SETTINGS_API_PATH, (request, env, [path], ctx) => settingsApi(request, env, path, ctx)],
   ["POST", SETTINGS_API_PATH, (request, env, [path], ctx) => settingsApi(request, env, path, ctx)],
-  ["GET", "/connections", connections],
-  ["GET", SETUP_PATH, setup],
-  ["POST", SKILLS_SETTING_PATH, saveSkillsSetting],
   ["GET", /^\/plugins\/([a-z0-9][a-z0-9-]*)\.zip$/, (request, env, [name]) => downloadPlugin(request, env, name)],
-  ["GET", "/connections/new", chooseService],
-  ["GET", /^\/connections\/new\/([a-z0-9][a-z0-9-]*)$/, (request, env, [service]) => connectForm(request, env, service)],
-  ["GET", /^\/connections\/([0-9a-f-]+)\/delete$/, (request, env, [id]) => confirmDelete(request, env, id)],
-  ["GET", /^\/grants\/([A-Za-z0-9_-]+)\/revoke$/, (request, env, [id]) => confirmRevoke(request, env, id)],
-  ["POST", /^\/grants\/([A-Za-z0-9_-]+)\/revoke$/, (request, env, [id]) => revoke(request, env, id)],
   ["GET", "/login", login],
   ["GET", LOGIN_CALLBACK_PATH, loginCallback],
   ["POST", "/logout", logout],
-  ["POST", "/credentials", addCredential],
-  ["POST", /^\/credentials\/([0-9a-f-]+)\/delete$/, (request, env, [id]) => deleteCredential(request, env, id)],
-  ["POST", "/connect", connectStart],
-  ["GET", "/admin/services", listServices],
-  ["POST", "/admin/services", (request, env) => saveService(request, env)],
-  ["GET", "/admin/services/new", newService],
-  ["GET", /^\/admin\/services\/([a-z0-9][a-z0-9-]*)$/, (request, env, [name]) => editService(request, env, name)],
-  ["POST", /^\/admin\/services\/([a-z0-9][a-z0-9-]*)$/, (request, env, [name]) => saveService(request, env, name)],
-  ["GET", /^\/admin\/services\/([a-z0-9][a-z0-9-]*)\/delete$/, (request, env, [name]) => confirmDeleteService(request, env, name)],
-  ["POST", /^\/admin\/services\/([a-z0-9][a-z0-9-]*)\/delete$/, (request, env, [name]) => deleteService(request, env, name)],
-  ["GET", /^\/admin\/clients\/([a-z0-9][a-z0-9-]*)$/, (request, env, [name]) => editClient(request, env, name)],
-  ["POST", /^\/admin\/clients\/([a-z0-9][a-z0-9-]*)$/, (request, env, [name]) => saveClient(request, env, name)],
-  ["POST", /^\/admin\/clients\/([a-z0-9][a-z0-9-]*)\/delete$/, (request, env, [name]) => deleteClient(request, env, name)],
-  ["GET", "/admin/apps", listAppsPage],
-  ["POST", "/admin/apps", saveApp],
-  ["POST", "/admin/apps/preview", previewApp],
-  ["GET", /^\/admin\/apps\/([a-z0-9][a-z0-9-]*)\/delete$/, (request, env, [name]) => confirmDeleteApp(request, env, name)],
-  ["POST", /^\/admin\/apps\/([a-z0-9][a-z0-9-]*)\/delete$/, (request, env, [name]) => deleteApp(request, env, name)],
-  ["GET", "/admin/plugins", listPluginsPage],
-  ["POST", "/admin/plugins", uploadPlugin],
-  ["GET", /^\/admin\/plugins\/([a-z0-9][a-z0-9-]*)\/delete$/, (request, env, [name]) => confirmDeletePlugin(request, env, name)],
-  ["POST", /^\/admin\/plugins\/([a-z0-9][a-z0-9-]*)\/delete$/, (request, env, [name]) => deletePlugin(request, env, name)],
   ["GET", CONNECT_CALLBACK_PATH, connectCallback],
-  // Tunnel connections (src/tunnel.ts): the local service's endpoints, then the owner's pages.
+  // Tunnel connections (src/tunnel.ts): the local service's endpoints, then the owner's approval.
   ["POST", PAIR_PATH, startPairing],
   ["POST", PAIR_STATUS_PATH, pairingStatus],
   ["POST", CHALLENGE_PATH, challenge],
   ["GET", CONNECT_PATH, tunnelConnect],
   ["GET", OWNER_PAIR_PATH, pairPage],
   ["POST", OWNER_PAIR_PATH, pairSubmit],
-  ["GET", /^\/local-services\/([0-9a-f-]+)\/delete$/, (request, env, [id]) => confirmRemoveLocal(request, env, id)],
-  ["POST", /^\/local-services\/([0-9a-f-]+)\/delete$/, (request, env, [id]) => removeLocal(request, env, id)],
-  ["GET", /^\/local-services\/([0-9a-f-]+)$/, (request, env, [id]) => settingsPage(request, env, id)],
-  ["POST", /^\/local-services\/([0-9a-f-]+)$/, (request, env, [id]) => settingsSubmit(request, env, id)],
-  ["GET", "/admin/local-services", adminLocalServices],
   ["GET", /^\/features\/([a-z0-9][a-z0-9-]*)\/consent$/, (request, env, [name]) => consentPage(request, env, name)],
-  // After the consent page: everything else under /features/<name> is the feature's pages for the user.
-  ["GET", /^\/features\/([a-z0-9][a-z0-9-]*)(?:\/([A-Za-z0-9_\/-]+))?$/, (request, env, [name, sub], ctx) => userPage(request, env, name, sub ?? "", ctx)],
   ["POST", /^\/features\/([a-z0-9][a-z0-9-]*)\/consent$/, (request, env, [name]) => consentSubmit(request, env, name)],
-  ["POST", /^\/features\/([a-z0-9][a-z0-9-]*)\/disable$/, (request, env, [name]) => disableFeature(request, env, name)],
-  // After consent and disable: other forms under /features/<name> are the feature's own (the topic index's 0056).
-  ["POST", /^\/features\/([a-z0-9][a-z0-9-]*)\/([A-Za-z0-9_\/-]+)$/, (request, env, [name, sub], ctx) => userPageAction(request, env, name, sub, ctx)],
+  // The pages from before the app. After the consent page: everything else under /features/<name> was the feature's.
+  ["GET", /^\/features\/([a-z0-9][a-z0-9-]*)(?:\/([A-Za-z0-9_\/-]+))?$/, (_, env, [name, path]) => movedFeature(env, name, path ?? "")],
+  ["GET", MOVED_PATH, (_, __, [path]) => moved(path)],
 ];
 
 function route(method: string, pathname: string): { route: Route; params: string[] } | null {

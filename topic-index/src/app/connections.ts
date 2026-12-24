@@ -238,9 +238,9 @@ export class Connections {
     const kind = this.kindOf(request);
     const label = kind === 'jira' ? 'Jira' : kind === 'gtasks' ? 'Google Tasks' : kind === 'gmail' ? 'Gmail' : kind === 'google-chat' || kind === 'google-chat-dm' ? 'Google Chat' : kind === 'line' ? '業務システム（LINE 公式アカウントの受け口）' : 'Microsoft Graph';
     const done = await this.deps.gateway.consent.complete({ userId: pending.userId, code: input.code, secret: pending.verifier, kind });
-    if (done === 'no_credential') return { ok: false, message: `ゲートウェイに ${label} の接続がありません。ゲートウェイでつないでから、もう一度頼んでください。` };
+    if (done === 'no_credential') return { ok: false, message: `ゲートウェイに ${label} の接続がありません。ゲートウェイで接続してから、再度依頼してください。` };
     if (done === 'wrong_user') {
-      return { ok: false, message: '許可したアカウントが、つなぐように頼んだ人と違います。本人のアカウントでもう一度許可してください。' };
+      return { ok: false, message: '許可したアカウントが、接続を依頼した人と異なります。依頼した本人のアカウントで再度許可してください。' };
     }
     const result = await this.connectWithGrant(pending.userId, await this.deps.gateway.credentials(pending.userId, kind), pending.credentialId ?? undefined, request);
     switch (result.status) {
@@ -249,25 +249,25 @@ export class Connections {
           ok: true,
           message:
             request.kind === 'jira'
-              ? `${result.data_source.name} をつなぎました。これから更新される課題を取り込みます（過去のコメントは取りません）。`
+              ? `${result.data_source.name} を接続しました。これから更新される課題を取り込みます（過去のコメントは取りません）。`
               : request.kind === 'todo' || request.kind === 'google-tasks'
-                ? `${result.data_source.name} をつなぎました。リストの開いているタスクと、これから変わるタスクを取り込みます。`
+                ? `${result.data_source.name} を接続しました。リストの開いているタスクと、これから変わるタスクを取り込みます。`
                 : request.kind === 'line'
-                  ? `${result.data_source.name} をつなぎました。これから届く・送るメッセージを取り込みます（つなぐ前のメッセージは取りません）。`
+                  ? `${result.data_source.name} を接続しました。これから届く・送るメッセージを取り込みます（接続前のメッセージは取りません）。`
                 : request.kind === 'teams-chat' || request.kind === 'google-chat' || request.kind === 'google-chat-dm'
-                  ? `${result.data_source.name} をつなぎました。これから届くチャットのメッセージを取り込みます（過去のメッセージは取りません）。`
-                  : `${result.data_source.name} をつなぎました。これから届くメールを取り込みます（過去のメールは取りません）。`,
+                  ? `${result.data_source.name} を接続しました。これから届くチャットのメッセージを取り込みます（過去のメッセージは取りません）。`
+                  : `${result.data_source.name} を接続しました。これから届くメールを取り込みます（過去のメールは取りません）。`,
         };
       case 'choose':
-        return { ok: true, message: `ゲートウェイに ${label} の接続が複数あります。エージェント（Claude など）に戻って、どれをつなぐか選んでください。` };
+        return { ok: true, message: `ゲートウェイに ${label} の接続が複数あります。エージェント（Claude など）に戻って、接続するものを選択してください。` };
       case 'choose_site':
-        return { ok: true, message: 'Jira のサイトが複数あります。エージェント（Claude など）に戻って、どのサイトをつなぐか選んでください。' };
+        return { ok: true, message: 'Jira のサイトが複数あります。エージェント（Claude など）に戻って、接続するサイトを選択してください。' };
       case 'choose_space':
-        return { ok: true, message: 'Google Chat のスペースを選んでください。エージェント（Claude など）に戻って、どのスペースをつなぐか選んでください。' };
+        return { ok: true, message: 'Google Chat のスペースを選択してください。エージェント（Claude など）に戻って、接続するスペースを選択してください。' };
       case 'choose_list':
-        return { ok: true, message: `${label} のタスクのリストを選んでください。エージェント（Claude など）に戻って、どのリストをつなぐか選んでください。` };
+        return { ok: true, message: `${label} のタスクのリストを選択してください。エージェント（Claude など）に戻って、接続するリストを選択してください。` };
       default:
-        return { ok: false, message: 'つなげませんでした。エージェント（Claude など）からもう一度頼んでください。' };
+        return { ok: false, message: '接続できませんでした。エージェント（Claude など）から再度依頼してください。' };
     }
   }
 

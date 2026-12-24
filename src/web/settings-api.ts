@@ -10,7 +10,7 @@ import { vaultFor } from "../vault";
 import { json, uiRequest } from "./app";
 import { addable, beginConnect, displayName, OTHER_PROVIDER, PROVIDER_ORDER, storeCredential } from "./connections";
 import { clientName, findGrant, listGrants, where, type GrantEnv } from "./grants";
-import { marketplaceCommands, serverName } from "./setup";
+import { marketplaceCommands, serverName } from "./agent";
 import type { Session } from "./session";
 
 // The API of 接続・連携 (docs/adr/0017, decision 3): the signed-in user's connections, features, allowed

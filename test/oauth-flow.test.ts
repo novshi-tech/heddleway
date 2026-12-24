@@ -173,43 +173,33 @@ describe("MCP authorization flow", () => {
 });
 
 describe("apps the user allowed", () => {
-  async function asUser(userId: string, path: string, method = "GET") {
+  async function asUser(userId: string, path: string, body?: unknown) {
     const { token } = await signToken(env.SIGNING_KEY, BASE, "session", userId, { name: userId }, 60);
-    return SELF.fetch(`${BASE}${path}`, {
-      method,
-      headers: { cookie: `__Host-gw-session=${token}`, origin: new URL(BASE).origin },
-      redirect: "manual",
-    });
+    const headers = { cookie: `__Host-gw-session=${token}`, origin: new URL(BASE).origin, "content-type": "application/json" };
+    const res = await SELF.fetch(`${BASE}/ui/api/settings/${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
+    expect(res.status).toBe(200);
+    return res.json();
   }
 
-  it("lists each grant on the home page and revokes it after asking", async () => {
+  it("lists each grant to its user, who alone can revoke it", async () => {
     const oid = crypto.randomUUID();
     const userId = `entra_tenant-1_${oid}`;
     const { back, client_id, verifier } = await authorize((nonce) => ({ nonce, tid: "tenant-1", oid, name: "Ada" }));
     const token = await exchange(back.searchParams.get("code")!, client_id, verifier);
 
-    const home = await (await asUser(userId, "/")).text();
-    expect(home).toContain("アクセスを許可したアプリ");
-    expect(home).toContain("Test");
-    expect(home).toContain("client.test");
-    const grantId = home.match(/href="\/grants\/([^/"]+)\/revoke"/)![1];
+    const { apps } = (await asUser(userId, "grants")) as { apps: { id: string; createdAt: number }[] };
+    expect(apps).toMatchObject([{ name: "Test", host: "client.test" }]);
+    expect(Math.abs(Date.now() - apps[0].createdAt)).toBeLessThan(60_000);
 
     // Someone else can neither see nor revoke it.
-    expect((await asUser("someone-else", `/grants/${grantId}/revoke`)).headers.get("location")).toBe("/connections");
-    await asUser("someone-else", `/grants/${grantId}/revoke`, "POST");
+    expect(await asUser("someone-else", "grants")).toEqual({ apps: [] });
+    await asUser("someone-else", `grants/${apps[0].id}/revoke`, {});
     expect((await refresh(token.body.refresh_token, client_id)).status).toBe(200);
 
-    expect(await (await asUser(userId, `/grants/${grantId}/revoke`)).text()).toContain("「Test」のアクセスを取り消しますか?");
-    const revoked = await asUser(userId, `/grants/${grantId}/revoke`, "POST");
-    expect(revoked.headers.get("location")).toBe("/connections?revoked=1");
+    await asUser(userId, `grants/${apps[0].id}/revoke`, {});
     expect((await refresh(token.body.refresh_token, client_id)).status).toBe(400);
     const mcp = await SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: { authorization: `Bearer ${token.body.access_token}` } });
     expect(mcp.status).toBe(401);
-    expect(await (await asUser(userId, "/?revoked=1")).text()).toContain("アクセスを許可したアプリはありません");
-  });
-
-  it("refuses a cross-site revoke", async () => {
-    const res = await SELF.fetch(`${BASE}/grants/abc/revoke`, { method: "POST", headers: { origin: "https://evil.example" } });
-    expect(res.status).toBe(403);
+    expect(await asUser(userId, "grants")).toEqual({ apps: [] });
   });
 });

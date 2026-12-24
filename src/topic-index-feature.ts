@@ -69,6 +69,16 @@ function agentLaunchUrl(value: string | undefined): string | undefined {
   return v && v.startsWith("https://") && v.includes("{prompt}") ? v : undefined;
 }
 
+// The screens that took over from the topic index's own pages (its 0048, 0051, 0052 and 0056).
+export function topicIndexPath(path: string): string | null {
+  const thread = /^threads\/([A-Za-z0-9_-]{1,128})$/.exec(path)?.[1];
+  if (thread) return `/now?topic=${encodeURIComponent(thread)}`;
+  if (path === "") return "/now";
+  if (path === "lists" || path === "suggestions") return `/${path}`;
+  const section = /^(mine|awaiting|triage|attention)(?:\/[A-Za-z0-9_-]+)?$/.exec(path)?.[1];
+  return section ? `/now?section=${section}` : null;
+}
+
 export function topicIndexFeature(env: Env): Feature | null {
   const m = env as unknown as TopicIndexEnv;
   const threading = m.MURMUR_THREADING?.trim() === "source" ? "source" : "ai";
@@ -115,17 +125,13 @@ export function topicIndexFeature(env: Env): Feature | null {
     formerNames: FORMER_NAMES,
     displayName: "トピック索引",
     consentText:
-      "トピック索引は、あなたがつないだメール(Outlook・Gmail)・To Do・Google Tasks のタスク・Teams のチャネルとチャット・Google Chat のスペースとチャット・Jira・LINE 公式アカウント(業務システムが受けたもの)を読み取り、やりとりをトピックにまとめて、誰が担当か・誰に見てほしいと届いたかを記録します。エージェント(Claude など)が「いまやるべきこと」に答えるときに使います。読むのは、あなたがエージェントに頼んでつないだものだけで、送信や書き込みはしません。",
+      "トピック索引は、あなたが接続したメール(Outlook・Gmail)・To Do・Google Tasks のタスク・Teams のチャネルとチャット・Google Chat のスペースとチャット・Jira・LINE 公式アカウント(業務システムが受けたもの)を読み取り、やりとりをトピックにまとめて、誰が担当か・誰に見てほしいと届いたかを記録します。エージェント(Claude など)が「いまやるべきこと」に答えるときに使います。読むのは、あなたがエージェントに依頼して接続したものだけで、送信や書き込みはしません。",
     consentCallbackPath: CALLBACK_PATH,
-    userPage: {
-      linkText: "今やること・参加中のリストを見る",
-      render: (userId, page, ctx) => topicIndex.userPage(userId, page, ctx),
-      isHome: (userId) => topicIndex.isHome(userId),
-      action: (userId, page, ctx) => topicIndex.userAction(userId, page, ctx),
-    },
+    isHome: (userId) => topicIndex.isHome(userId),
+    appPath: topicIndexPath,
     ui: (userId, request, ctx) => topicIndex.ui(userId, request, ctx),
     // The suggestions as a view in the agent's conversation (the topic index's 0056, docs/adr/0012). The same
-    // decisions are on the suggestions page under /features/topic-index/suggestions.
+    // decisions are on the 提案 screen of the app.
     mcpView: {
       tool: "topic_index_suggestions",
       title: "トピック索引の提案",
