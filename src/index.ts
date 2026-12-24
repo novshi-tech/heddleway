@@ -21,6 +21,7 @@ import {
   home,
   connections,
 } from "./web/connections";
+import { APP_PATH, appPage, me, ME_PATH } from "./web/app";
 import { deleteClient, editClient, saveClient } from "./web/admin-clients";
 import { confirmDeleteApp, deleteApp, listAppsPage, previewApp, saveApp } from "./web/admin-apps";
 import { confirmDeletePlugin, deletePlugin, listPluginsPage, uploadPlugin } from "./web/admin-plugins";
@@ -60,6 +61,9 @@ const ROUTES: Route[] = [
   ["GET", MANIFEST_PATH, (_, env) => manifest(env)],
   ["GET", ICON_PATH, (_, __, [size]) => icon(size)],
   ["GET", "/", home],
+  // The single-page app (docs/adr/0017) and the API its pages call with the session cookie.
+  ["GET", APP_PATH, appPage],
+  ["GET", ME_PATH, me],
   ["GET", "/connections", connections],
   ["GET", SETUP_PATH, setup],
   ["POST", SKILLS_SETTING_PATH, saveSkillsSetting],

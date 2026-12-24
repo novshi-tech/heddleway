@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-pool-workers";
@@ -9,6 +10,8 @@ import { experimental_readRawConfig } from "wrangler";
 const CONFIG = "./wrangler.example.jsonc";
 // The built-in plugins the Worker bundles (src/plugins.ts imports dist/plugins.js).
 execFileSync("python3", ["tools/build-plugin-zip.py", "--bundle"], { stdio: ["ignore", "ignore", "inherit"] });
+// The config's "assets" need the built app (docs/adr/0017). web/ has its own tests; here only its page is served.
+if (!existsSync("web/dist/app.html")) execFileSync("npm", ["run", "web:build"], { stdio: ["ignore", "ignore", "inherit"] });
 // Services beyond the built-in catalog: the example's own, an OAuth service whose
 // client is never configured, two that share a client set from the admin screen, and an upstream that trusts the gateway's sign-in.
 const SERVICES = {
@@ -242,8 +245,8 @@ async function upstream(request: Request): Promise<Response> {
 }
 
 export default defineConfig({
-  // topic-index/ is its own package with its own tests (npm test in topic-index/). See topic-index/docs/adr/0023.
-  test: { exclude: [...configDefaults.exclude, "topic-index/**"] },
+  // topic-index/ and web/ are packages with their own tests (npm test in each). See topic-index/docs/adr/0023.
+  test: { exclude: [...configDefaults.exclude, "topic-index/**", "web/**"] },
   plugins: [
     cloudflareTest({
       wrangler: { configPath: CONFIG },

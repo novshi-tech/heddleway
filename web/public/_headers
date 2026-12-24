@@ -1,0 +1,8 @@
+# The app's page is served by the Worker at /app with its own headers (src/web/app.ts).
+# The stored file is reachable too; opened directly it runs nothing.
+/app.html
+  Content-Security-Policy: default-src 'none'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+/app-assets/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
