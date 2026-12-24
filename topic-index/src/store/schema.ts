@@ -49,6 +49,8 @@ export const threads = sqliteTable(
     replyDue: text('reply_due'),
     /** 片付けておらず、ソースで完了していない（一覧の open 系の絞り込み。0047 の決定 2） */
     isOpen: integer('is_open', { mode: 'boolean' }).notNull().default(true),
+    /** 完了した時刻（`closedAt`）。未完了なら null。完了したものを新しい順に決まった件数だけ読む（0059 の決定 5） */
+    closedAt: text('closed_at'),
   },
   (t) => [
     index('threads_data_source_idx').on(t.dataSourceId),
@@ -57,6 +59,7 @@ export const threads = sqliteTable(
     index('threads_named_pending_idx').on(t.dataSourceId, t.namedPending),
     index('threads_reply_due_idx').on(t.replyDue),
     index('threads_open_idx').on(t.dataSourceId, t.isOpen),
+    index('threads_closed_idx').on(t.dataSourceId, t.closedAt),
   ],
 );
 

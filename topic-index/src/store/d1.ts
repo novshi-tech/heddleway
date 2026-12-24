@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, gt, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, gt, inArray, isNotNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import {
@@ -9,6 +9,8 @@ import {
   pendingNamedKeys,
   crossKeysOfSignals,
   type ThreadScopeRequest,
+  type ClosedScopeRequest,
+  compareClosed,
   type ListScopeRequest,
   addressKey,
   threadColumns,
@@ -385,6 +387,53 @@ export class D1ProjectionStore implements ProjectionStore {
     return out;
   }
 
+  /**
+   * 完了したスレッドの範囲（0059 の決定 5。意味は selectClosedScope）。データソースごとに索引だけで limit 件ずつ引いて合わせ、
+   * 残ったものだけ行を読む（IN で 1 度に引くと、範囲の全部を読んで並べ替える）
+   */
+  async closedScope(req: ClosedScopeRequest): Promise<Projections | null> {
+    const T = schema.threads;
+    const { before, since, limit } = req;
+    const lastSeq = await this.meta();
+    if (lastSeq === null) return null;
+    const out = emptyProjections();
+    out.lastSeq = lastSeq;
+    out.keys = {};
+    const results = (await batch(
+      this.db,
+      req.dataSourceIds.map((ds) =>
+        this.db
+          .select({ id: T.id, at: T.closedAt })
+          .from(T)
+          .where(
+            and(
+              eq(T.dataSourceId, ds),
+              isNotNull(T.closedAt),
+              since === undefined ? undefined : gte(T.closedAt, since),
+              before ? lte(T.closedAt, before.at) : undefined,
+              before ? or(lt(T.closedAt, before.at), gt(T.id, before.id)) : undefined,
+            ),
+          )
+          .orderBy(desc(T.closedAt), asc(T.id))
+          .limit(limit),
+      ),
+    )) as { id: string; at: string }[][];
+    const ids = results.flat().sort(compareClosed).slice(0, limit).map((r) => r.id);
+    await this.addThreads(out, ids);
+    for (const id of Object.keys(out.threads)) out.keys[id] = [];
+    return out;
+  }
+
+  /** 未完了の数（意味は selectOpenCounts）。threads_open_idx だけで数える */
+  async openCounts(dataSourceIds: readonly string[]): Promise<Record<string, number>> {
+    const T = schema.threads;
+    const results = (await batch(
+      this.db,
+      chunkIds(dataSourceIds).map((ds) => this.db.select({ id: T.dataSourceId, n: count() }).from(T).where(and(inArray(T.dataSourceId, ds), eq(T.isOpen, true))).groupBy(T.dataSourceId)),
+    )) as { id: string; n: number }[][];
+    return Object.fromEntries(results.flat().map((r) => [r.id, r.n]));
+  }
+
   async knownSourceRefs(dataSourceId: string, refs: readonly string[]): Promise<Set<string>> {
     const K = schema.signalKeys;
     const parts = chunkIds([...new Set(refs)]);
@@ -431,9 +480,9 @@ export class D1ProjectionStore implements ProjectionStore {
       ...this.threadRows(p, changes.threadIds).map((rows) =>
         d1
           .prepare(
-            `INSERT INTO threads (id, data_source_id, data, source_key, last_signal_at, named_pending, reply_due, is_open) SELECT column1, column2, column3, column4, column5, column6, column7, column8 FROM (VALUES ${rows.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}) WHERE ${cond} ON CONFLICT (id) DO UPDATE SET data_source_id = excluded.data_source_id, data = excluded.data, source_key = excluded.source_key, last_signal_at = excluded.last_signal_at, named_pending = excluded.named_pending, reply_due = excluded.reply_due, is_open = excluded.is_open`,
+            `INSERT INTO threads (id, data_source_id, data, source_key, last_signal_at, named_pending, reply_due, is_open, closed_at) SELECT column1, column2, column3, column4, column5, column6, column7, column8, column9 FROM (VALUES ${rows.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}) WHERE ${cond} ON CONFLICT (id) DO UPDATE SET data_source_id = excluded.data_source_id, data = excluded.data, source_key = excluded.source_key, last_signal_at = excluded.last_signal_at, named_pending = excluded.named_pending, reply_due = excluded.reply_due, is_open = excluded.is_open, closed_at = excluded.closed_at`,
           )
-          .bind(...rows.flatMap((r) => [r.id, r.dataSourceId, JSON.stringify(r.data), r.sourceKey, r.lastSignalAt, r.namedPending ? 1 : 0, r.replyDue, r.isOpen ? 1 : 0])),
+          .bind(...rows.flatMap((r) => [r.id, r.dataSourceId, JSON.stringify(r.data), r.sourceKey, r.lastSignalAt, r.namedPending ? 1 : 0, r.replyDue, r.isOpen ? 1 : 0, r.closedAt])),
       ),
       ...this.signalRows(p, changes.signalIds).map((rows) =>
         d1
@@ -494,7 +543,7 @@ export class D1ProjectionStore implements ProjectionStore {
         const t = p.threads[id]!;
         return { id, dataSourceId: t.dataSourceId, data: t, ...threadColumns(t) };
       }),
-      8,
+      9,
     );
   }
 

@@ -7,7 +7,10 @@ import {
   listKindOf,
   fold,
   mirrorRequest,
+  closedAt,
+  selectClosedScope,
   selectListScope,
+  selectOpenCounts,
   selectOverdueSet,
   selectThreadScope,
   selectWorkingSet,
@@ -60,6 +63,16 @@ describe.each(listScenarios())('H1 作業範囲（D1）は selectWorkingSet と�
         for (const [openOnly, candidates] of [[true, undefined], [false, undefined], [true, false]] as const) {
           const req = { dataSourceIds, openOnly, ...(candidates === undefined ? {} : { candidates }) };
           expect(canonicalJson(await run.repo.projections.listScope!(req)), JSON.stringify(req)).toBe(canonicalJson(selectListScope(full, req)));
+        }
+      }
+      // 完了したものの範囲と未完了の数（0059 の決定 5）。どの完了の位置から読んでも一致する
+      const closed = Object.values(full.threads).flatMap((t) => (closedAt(t) ? [{ at: closedAt(t)!, id: t.id }] : []));
+      for (const dataSourceIds of [allDs, allDs.slice(0, 1), []]) {
+        expect(await run.repo.projections.openCounts!(dataSourceIds)).toEqual(selectOpenCounts(full, dataSourceIds));
+        for (const pos of [undefined, ...closed]) {
+          for (const req of [{ dataSourceIds, before: pos, limit: 1 }, { dataSourceIds, before: pos, limit: 100 }, { dataSourceIds, since: pos?.at, limit: 100 }]) {
+            expect(canonicalJson(await run.repo.projections.closedScope!(req)), JSON.stringify(req)).toBe(canonicalJson(selectClosedScope(full, req)));
+          }
         }
       }
       // 期限の見回りの作業範囲も、いくつかの時刻で selectOverdueSet と一致する

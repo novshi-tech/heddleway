@@ -83,11 +83,11 @@ function attentionLabel(dir: Directory, p: Projections, t: Thread): string {
 function flags(dir: Directory, t: Thread): string {
   const out: string[] = [];
   const reply = replyStateOf(dir, t);
-  if (t.dismissed) out.push(`片付け済み（${esc(t.dismissReason)}）`);
-  if (t.closedAtSource) out.push('ソースで完了');
+  if (t.dismissed) out.push(`完了（${esc(t.dismissReason)}）`);
+  if (t.closedAtSource) out.push('参照元で完了');
   if (reply.overdue) out.push('<b>期限超過</b>');
   else if (reply.replyExpectedBy) out.push(`返事期待 ${esc(reply.replyExpectedBy)}`);
-  if (t.activeSinceDismissed) out.push('<b>片付けたあとに動きあり</b>');
+  if (t.activeSinceDismissed) out.push('<b>完了にしたあとに動きあり</b>');
   return out.join(' · ');
 }
 
@@ -97,7 +97,7 @@ function logEntry(dir: Directory, p: Projections, t: Thread, l: Thread['log'][nu
   const head = (kind: string, cls: string) => `<li><time>${esc(l.at)}</time> <span class="k ${esc(cls)}">${kind}</span> `;
   switch (l.kind) {
     case 'dismissed':
-      return `${head('片付け', l.kind)}${esc(l.reason ?? '')}</li>`;
+      return `${head('完了', l.kind)}${esc(l.reason ?? '')}</li>`;
     case 'reopened':
       return `${head('開き直し', l.kind)}${esc(l.reason ?? '')}</li>`;
     case 'retitled':
@@ -171,7 +171,7 @@ export function renderAdminIndex(dir: Directory, p: Projections, href: Href): st
   return page(
     'トピック索引の管理',
     `<h1>リスト一覧 <small>seq ${p.lastSeq} · <a href="${esc(href('/timeline.html'))}">タイムライン</a></small></h1>
-<div class="scroll"><table><thead><tr><th>データソース</th><th>種類</th><th>読者</th><th>未片付け / 全部</th><th>仕分け待ち</th><th>期限超過</th></tr></thead>
+<div class="scroll"><table><thead><tr><th>データソース</th><th>種類</th><th>読者</th><th>未完了 / 全部</th><th>割当待ち</th><th>期限超過</th></tr></thead>
 <tbody>${rows || '<tr><td colspan="6">リストはない</td></tr>'}</tbody></table></div>`,
   );
 }
@@ -216,7 +216,7 @@ export function renderAdminThread(dir: Directory, p: Projections, threadId: stri
   const list = dir.listOfDataSource(t.dataSourceId);
   const threadLink = (id: string) => `<a href="${esc(href(`/admin/threads/${id}`))}">${esc(n.thread(id))}</a>`;
   const links = view.linked
-    .map((l) => `<li>${threadLink(l.threadId)} <small>[${esc(l.route)}] ${esc(n.ds(l.dataSourceId ?? ''))} · ${esc(l.linkedAt)} · ${esc(n.user(l.actorUserId))}${l.dismissed ? ' · 片付け済み' : ''}</small></li>`)
+    .map((l) => `<li>${threadLink(l.threadId)} <small>[${esc(l.route)}] ${esc(n.ds(l.dataSourceId ?? ''))} · ${esc(l.linkedAt)} · ${esc(n.user(l.actorUserId))}${l.dismissed ? ' · 完了' : ''}</small></li>`)
     .join('');
   const candidates = view.thread.linkCandidates
     .map((c) => `<li>${threadLink(c.threadId)} <small>${esc(n.ds(c.dataSourceId))} · 一致: ${c.keys.map(esc).join(', ')}</small></li>`)
@@ -254,8 +254,8 @@ export function renderTimeline(dir: Directory, p: Projections): string {
   const sections = threads
     .map(
       (t) => `<section class="thread${t.dismissed ? ' dismissed' : ''}">
-  <h2>${esc(t.title)} <small>${esc(t.id)} · ${esc(n.ds(t.dataSourceId))}${t.dismissed ? ` · 片付け済み（${esc(t.dismissReason)}）` : ''}</small></h2>
-  <p class="comm">担当: ${assigneeLabel(dir, p, t)} · 名指し: ${attentionLabel(dir, p, t)}${replyStateOf(dir, t).replyExpectedBy ? ` · 返事期待 ${esc(replyStateOf(dir, t).replyExpectedBy)}` : ''}${replyStateOf(dir, t).overdue ? ' · <b>期限超過</b>' : ''}${t.activeSinceDismissed ? ' · <b>片付けたあとに動きあり</b>' : ''}${t.links.length ? ` · 結び: ${t.links.map((l) => esc(n.thread(l.threadId))).join(', ')}` : ''}</p>
+  <h2>${esc(t.title)} <small>${esc(t.id)} · ${esc(n.ds(t.dataSourceId))}${t.dismissed ? ` · 完了（${esc(t.dismissReason)}）` : ''}</small></h2>
+  <p class="comm">担当: ${assigneeLabel(dir, p, t)} · 名指し: ${attentionLabel(dir, p, t)}${replyStateOf(dir, t).replyExpectedBy ? ` · 返事期待 ${esc(replyStateOf(dir, t).replyExpectedBy)}` : ''}${replyStateOf(dir, t).overdue ? ' · <b>期限超過</b>' : ''}${t.activeSinceDismissed ? ' · <b>完了にしたあとに動きあり</b>' : ''}${t.links.length ? ` · 結び: ${t.links.map((l) => esc(n.thread(l.threadId))).join(', ')}` : ''}</p>
   <ol>${t.log.map((l) => logEntry(dir, p, t, l)).join('')}</ol>
 </section>`,
     )

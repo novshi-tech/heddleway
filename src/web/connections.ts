@@ -14,6 +14,7 @@ import { tunnelEnabled } from "../tunnel";
 import { tunnelSection } from "./tunnel";
 import { Html, html } from "./html";
 import { page } from "./layout";
+import { hasApp } from "./app";
 import { cookie, isAdmin, LOGIN_TTL_SECONDS, readCookie, redirect, sameOrigin, session, type Session } from "./session";
 
 export const CONNECT_CALLBACK_PATH = "/connect/callback";
@@ -99,7 +100,8 @@ export async function home(request: Request, env: Env & { OAUTH_PROVIDER: OAuthH
   const user = await session(request, env);
   if (!user) return redirect("/login");
   for (const f of features(env)) {
-    if (f.userPage?.isHome && (await f.userPage.isHome(user.sub).catch(() => false))) return redirect(`/features/${f.name}`);
+    // The app decides which of its screens comes first (docs/adr/0017). Without its files, the feature's own page.
+    if (f.userPage?.isHome && (await f.userPage.isHome(user.sub).catch(() => false))) return redirect(hasApp(env) ? "/app" : `/features/${f.name}`);
   }
   return connections(request, env);
 }

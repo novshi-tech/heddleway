@@ -63,14 +63,14 @@ describe('参加中のリストの画面（0048）', () => {
     const entra = renderMyLists({ ...base, lists: [list('ds_mail', 'Outlook', { kind: 'graph-mail', mailbox: 'me' }, false)], sharedServices: ['jira'] });
     const missing = entra.split('<h2>リストを増やすには</h2>')[1]!;
     expect(missing).not.toContain('Outlook のメール');
-    expect(missing).toContain('トピック索引に To Do をつないで');
-    expect(missing).toContain('トピック索引に Teams のチャットをつないで');
+    expect(missing).toContain('トピック索引に To Do を接続して');
+    expect(missing).toContain('トピック索引に Teams のチャットを接続して');
     expect(missing).toContain('Jira のプロジェクト');
     expect(missing).not.toContain('Teams のチャネル');
     expect(missing).not.toContain('Gmail');
 
     const google = renderMyLists({ ...base, userId: 'google_123', sharedServices: ['google-chat', 'teams'] });
-    expect(google).toContain('トピック索引に Gmail をつないで');
+    expect(google).toContain('トピック索引に Gmail を接続して');
     expect(google).toContain('Google Chat のスペース');
     expect(google).not.toContain('Teams のチャネル');
   });

@@ -17,6 +17,15 @@ import {
   unresolvedAddresses,
   acknowledgeAttention,
   isStaleProjections,
+  isAwaiting,
+  closedAt,
+  compareClosed,
+  selectClosedScope,
+  selectOpenCounts,
+  summarizeThread,
+  listKindOf,
+  type ClosedPos,
+  type ThreadSummary,
   type ThreadScopeRequest,
   isGroup,
   isOurs,
@@ -714,11 +723,8 @@ export class TopicIndexService {
     return listLists(dir, viewer);
   }
 
-  /** 本人の「参加中のリスト」の画面の材料（0048）。見えるリストと、その開いているトピック。User を作らない（画面を開いただけでは名乗らない） */
-  /** group: 同じ話題のトピックを 1 行にまとめる（今やることの画面。参加中のリストはリストごとに数えるのでまとめない。0056） */
-  /** details: 行ごとの相手の名前と、完了にできるか（0059 の画面）。相手はマスタの名前だけで引く（一覧はシグナルを読まない。0047） */
-  async myLists(userId: string, opts: { group?: boolean; details?: boolean } = {}) {
-    const { viewer, dir } = await this.viewer(userId);
+  /** 見えるリストと、読者の呼び方・共有か。画面に出す */
+  private visibleLists(dir: Directory, viewer: Viewer) {
     // 呼び方のない人の Contact は、名前がアドレスそのまま（Teams の ID など）で作られている（people.ts）。画面には出さず、名前なしにする
     const displayName = (r: { userId: string; contactId: string | null }) => {
       const own = dir.user(r.userId)?.name;
@@ -727,10 +733,70 @@ export class TopicIndexService {
       if (!c || dir.addressesOfContact(c.id).some((a) => a.value === c.name)) return '';
       return c.name;
     };
-    const lists = listLists(dir, viewer).map((l) => {
+    return listLists(dir, viewer).map((l) => {
       const ds = dir.dataSource(l.dataSource.id);
       return { ...l, readers: l.readers.map((r) => ({ ...r, name: displayName(r) })), shared: ds?.kind === 'service' && !!ds.shared };
     });
+  }
+
+  /** 「リスト」の画面の左に並べるリスト（0059 の決定 2）。未完了の件数は索引で数える。User を作らない */
+  async listsPage(userId: string) {
+    const { viewer, dir } = await this.viewer(userId);
+    const ids = viewer.dataSourceIds;
+    const open = (await this.deps.repo.projections.openCounts?.(ids)) ?? selectOpenCounts(await this.state(), ids);
+    return { name: dir.user(userId)?.name ?? '', lists: this.visibleLists(dir, viewer).map((l) => ({ ...l, open: open[l.dataSource.id] ?? 0 })) };
+  }
+
+  /**
+   * 「リスト」の画面の未完了のトピック（0059 の決定 2）。担当に関係なく、最初に当てはまる区分にだけ入れる。
+   * 動きの新しい順。見えないリストを指定したら null
+   */
+  async openTopics(userId: string, filter: TopicFilter) {
+    const { viewer, dir } = await this.viewer(userId);
+    const dataSourceIds = scopeOf(viewer, filter);
+    if (!dataSourceIds) return null;
+    const store = this.deps.repo.projections;
+    const req = { dataSourceIds, openOnly: true, candidates: false };
+    const { p } = await this.scoped(store.listScope ? () => store.listScope!(req) : null);
+    const match = topicMatcher(viewer, dir, filter);
+    const sections: Record<OpenSection, TopicLine[]> = { triage: [], active: [], awaiting: [] };
+    for (const t of listThreads(dir, viewer, p, { filter: 'open' })) {
+      if (!dataSourceIds.includes(t.dataSourceId)) continue;
+      const line = topicLine(dir, t, { dismissible: canDo(p, viewer, dir, t.id, 'dismiss'), claimable: canDo(p, viewer, dir, t.id, 'claim') });
+      if (match(line)) sections[t.triage ? 'triage' : isAwaiting(dir, p.threads[t.id]!) ? 'awaiting' : 'active'].push(line);
+    }
+    return sections;
+  }
+
+  /**
+   * 「リスト」の画面の完了したトピック（0059 の決定 5）。完了した新しい順に scan 件まで読み、その中で絞り込む。
+   * next は続きの位置（なければ最後まで読んだ）。見えないリストを指定したら null
+   */
+  async closedTopics(userId: string, filter: TopicFilter, page: { before?: ClosedPos; since?: string; scan: number }) {
+    const { viewer, dir } = await this.viewer(userId);
+    const dataSourceIds = scopeOf(viewer, filter);
+    if (!dataSourceIds) return null;
+    const store = this.deps.repo.projections;
+    const req = { dataSourceIds, before: page.before, since: page.since, limit: page.scan };
+    const { p, partial } = await this.scoped(store.closedScope ? () => store.closedScope!(req) : null);
+    const range = partial ? p : selectClosedScope(p, req);
+    const read = Object.values(range.threads)
+      .map((t) => ({ at: closedAt(t)!, id: t.id, t }))
+      .sort(compareClosed);
+    const match = topicMatcher(viewer, dir, filter);
+    const items = read.map(({ at, t }) => ({ ...topicLine(dir, summarizeThread(dir, range, t), { dismissible: false, claimable: false }), at })).filter(match);
+    const last = read.at(-1);
+    // 期間の中を読み切ったら、続きは期間の手前から
+    const next = read.length === page.scan ? { at: last!.at, id: last!.id } : page.since !== undefined ? { at: page.since, id: AFTER_ALL } : null;
+    return { items, next };
+  }
+
+  /** 本人の「参加中のリスト」の画面の材料（0048）。見えるリストと、その開いているトピック。User を作らない（画面を開いただけでは名乗らない） */
+  /** group: 同じ話題のトピックを 1 行にまとめる（今やることの画面。参加中のリストはリストごとに数えるのでまとめない。0056） */
+  /** details: 行ごとの相手の名前と、完了にできるか（0059 の画面）。相手はマスタの名前だけで引く（一覧はシグナルを読まない。0047） */
+  async myLists(userId: string, opts: { group?: boolean; details?: boolean } = {}) {
+    const { viewer, dir } = await this.viewer(userId);
+    const lists = this.visibleLists(dir, viewer);
     // 画面は結び候補を出さないので、キーの索引を読まない（0052）
     let threads: ThreadItem[] = [];
     let suggestions = 0;
@@ -744,8 +810,7 @@ export class TopicIndexService {
       suggestions = listSuggestions(viewer, p, 'open').length;
       if (opts.details) {
         for (const t of threads) {
-          const names = [...t.counterpartContactIds.map((id) => contactName(dir, id)), ...t.counterpartAddresses.map((a) => (a.value.includes('@') ? a.value : ''))];
-          details[t.id] = { counterparts: names.filter((n) => n !== ''), dismissible: canDo(p, viewer, dir, t.id, 'dismiss') };
+          details[t.id] = { counterparts: counterpartNames(dir, t), dismissible: canDo(p, viewer, dir, t.id, 'dismiss') };
         }
       }
     }
@@ -848,6 +913,61 @@ export class TopicIndexService {
     if (!view) throw new DomainError('not_found', `list ${listId} not found`);
     return view;
   }
+}
+
+/** どのスレッドの ID よりも後ろに並ぶ値（その時刻のものは読み終えた、という位置） */
+const AFTER_ALL = '~';
+
+/** 「リスト」の画面の絞り込み（0059 の決定 2）。すべて省略できる */
+export interface TopicFilter {
+  /** データソース。省略は見えるもの全部（すべてのリスト） */
+  dataSourceId?: string;
+  /** 件名と相手の名前に含まれる語 */
+  q?: string;
+  /** 担当の User */
+  assignee?: string;
+}
+
+export type OpenSection = 'triage' | 'active' | 'awaiting';
+
+/** 「リスト」の画面の 1 行の材料。名前はここで解決する */
+export interface TopicLine {
+  thread: ThreadSummary;
+  /** 最後の動き。完了したものは完了した時刻 */
+  at: string;
+  assignees: string[];
+  counterparts: string[];
+  /** 画面から完了にできる・担当できる（状態を持つソースのものは参照元で変える） */
+  can: { dismissible: boolean; claimable: boolean };
+}
+
+function scopeOf(viewer: Viewer, filter: TopicFilter): string[] | null {
+  if (filter.dataSourceId === undefined) return viewer.dataSourceIds;
+  return viewer.dataSourceIds.includes(filter.dataSourceId) ? [filter.dataSourceId] : null;
+}
+
+function topicLine(dir: Directory, t: ThreadSummary & { lastActivityAt?: string }, can: TopicLine['can']): TopicLine {
+  const a = t.assignee;
+  const assignees = a ? [...a.userIds.map((id) => dir.user(id)?.name ?? ''), ...a.contactIds.map((id) => contactName(dir, id)), ...a.addresses.map((x) => (x.value.includes('@') ? x.value : ''))].map((n) => n || '(呼び方なし)') : [];
+  return { thread: t, at: t.lastActivityAt ?? t.updatedAt, assignees, counterparts: counterpartNames(dir, t), can };
+}
+
+/** 全角と半角・大文字と小文字を区別しない */
+const folded = (s: string) => s.normalize('NFKC').toLowerCase();
+
+function topicMatcher(viewer: Viewer, dir: Directory, filter: TopicFilter): (line: TopicLine) => boolean {
+  const words = folded(filter.q ?? '').split(/\s+/).filter(Boolean);
+  return ({ thread: t, counterparts }) => {
+    // 個人リストのトピックは、本人が持ち主（0053）
+    if (filter.assignee !== undefined && !(t.assignee?.userIds.includes(filter.assignee) ?? (filter.assignee === viewer.userId && listKindOf(dir, t.dataSourceId) === 'personal'))) return false;
+    const text = folded([t.title, ...counterparts].join('\n'));
+    return words.every((w) => text.includes(w));
+  };
+}
+
+/** 相手の名前（シグナルを読まない一覧用。マスタの名前か、メールアドレス） */
+function counterpartNames(dir: Directory, t: Pick<ThreadSummary, 'counterpartContactIds' | 'counterpartAddresses'>): string[] {
+  return [...t.counterpartContactIds.map((id) => contactName(dir, id)), ...t.counterpartAddresses.map((a) => (a.value.includes('@') ? a.value : ''))].filter((n) => n !== '');
 }
 
 /** Contact の名前。名前がアドレスそのまま（呼び方のない人。people.ts）なら空 */

@@ -1,4 +1,4 @@
-import type { DomainEvent, DraftEvent, ListScopeRequest, MasterChange, ProjectionChanges, Projections, Seed, ThreadScopeRequest, WorkingSetRequest } from '../domain';
+import type { ClosedScopeRequest, DomainEvent, DraftEvent, ListScopeRequest, MasterChange, ProjectionChanges, Projections, Seed, ThreadScopeRequest, WorkingSetRequest } from '../domain';
 
 export class ConcurrencyError extends Error {
   constructor(expected: number) {
@@ -44,6 +44,10 @@ export interface ProjectionStore {
   threadScope?(req: ThreadScopeRequest): Promise<Projections | null>;
   /** 一覧の範囲（0047 の決定 2。意味は `selectListScope`。シグナルを含まず、キーを添える）。保存済みの投影がなければ null */
   listScope?(req: ListScopeRequest): Promise<Projections | null>;
+  /** 完了したスレッドの範囲（0059 の決定 5。意味は `selectClosedScope`）。保存済みの投影がなければ null */
+  closedScope?(req: ClosedScopeRequest): Promise<Projections | null>;
+  /** データソースごとの未完了のスレッドの数（0059 の決定 5。意味は `selectOpenCounts`）。持たない保存先は、呼び手が全件から数える */
+  openCounts?(dataSourceIds: readonly string[]): Promise<Record<string, number>>;
 }
 
 /** 変更の記録の 1 行（0030 の 5。マスタはその場で書き換えるので、誰がいつ何を変えたかはここに残す） */

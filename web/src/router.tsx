@@ -7,6 +7,8 @@ import { ScreenHeader } from "@/components/screen-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { meQuery, SignedOut } from "@/lib/api";
 import { FEATURE, type SectionId } from "@/features/topic-index/api";
+import { useFindTopics } from "@/features/topic-index/find";
+import { ListsScreen, type ListsSearch, TEAM_SECTIONS, type TeamSection } from "@/features/topic-index/lists";
 import { type NowSearch, NowScreen, SECTIONS } from "@/features/topic-index/now";
 import { SuggestionsScreen } from "@/features/topic-index/suggestions";
 import { WritesProvider } from "@/features/topic-index/writes";
@@ -20,11 +22,14 @@ const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   notFoundComponent: NotFound,
 });
 
+// Which one a user gets does not change while the page is open: the features come from the deployment.
+const findNothing = () => ({ hits: [], busy: false });
+
 function Root() {
   const { data: me, error } = useSuspenseQuery(meQuery);
   return (
     <WritesProvider>
-      <AppShell me={me}>
+      <AppShell me={me} useFind={me.features.some((f) => f.name === FEATURE) ? useFindTopics : findNothing}>
         {error instanceof SignedOut && <SignedOutNote />}
         <Outlet />
       </AppShell>
@@ -124,10 +129,27 @@ const suggestions = createRoute({
   ),
 });
 
+const lists = createRoute({
+  getParentRoute: () => root,
+  path: "/lists",
+  validateSearch: (search: Record<string, unknown>): ListsSearch => ({
+    list: typeof search.list === "string" ? search.list : undefined,
+    topic: typeof search.topic === "string" ? search.topic : undefined,
+    section: TEAM_SECTIONS.some((s) => s.id === search.section) ? (search.section as TeamSection) : undefined,
+  }),
+  component: function ListsRoute() {
+    return (
+      <ScreenFrame screen={screenAt("/lists")}>
+        <ListsScreen search={lists.useSearch()} />
+      </ScreenFrame>
+    );
+  },
+});
+
 const upcoming = SCREENS.filter((s) => s.current !== null).map((screen) =>
   createRoute({
     getParentRoute: () => root,
-    path: screen.path as Exclude<Screen["path"], "/now" | "/suggestions">,
+    path: screen.path as Exclude<Screen["path"], "/now" | "/suggestions" | "/lists">,
     component: () => (
       <ScreenFrame screen={screen}>
         <Upcoming screen={screen} />
@@ -137,7 +159,7 @@ const upcoming = SCREENS.filter((s) => s.current !== null).map((screen) =>
 );
 
 export function makeRouter(queryClient: QueryClient, history?: RouterHistory) {
-  return createRouter({ routeTree: root.addChildren([index, now, suggestions, ...upcoming]), basepath: "/app", context: { queryClient }, history, defaultErrorComponent: LoadError });
+  return createRouter({ routeTree: root.addChildren([index, now, suggestions, lists, ...upcoming]), basepath: "/app", context: { queryClient }, history, defaultErrorComponent: LoadError });
 }
 
 declare module "@tanstack/react-router" {

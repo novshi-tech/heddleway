@@ -17,7 +17,7 @@ const TOPIC_INDEX = "topic-index";
 export const SCREENS: Screen[] = [
   { path: "/now", label: "今やること", icon: Inbox, section: "業務", current: null },
   { path: "/suggestions", label: "提案", icon: Sparkles, section: "業務", current: null },
-  { path: "/lists", label: "リスト", icon: List, section: "業務", current: "/features/topic-index/lists" },
+  { path: "/lists", label: "リスト", icon: List, section: "業務", current: null },
   { path: "/connections", label: "接続・連携", icon: Plug, section: "設定", current: "/connections" },
   { path: "/admin/services", label: "サービス管理", icon: Blocks, section: "管理", current: "/admin/services" },
   { path: "/admin/apps", label: "アプリ管理", icon: KeyRound, section: "管理", current: "/admin/apps" },

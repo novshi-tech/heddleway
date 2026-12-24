@@ -142,9 +142,12 @@ describe("The topic index on", () => {
     expect((await call(on, "/features/nothing", { headers: { cookie } })).status).toBe(404);
   });
 
-  it("installs as an app that opens on the topic index's now page, and keeps only feature pages (docs/adr/0010)", async () => {
+  it("installs as an app that opens on the start page, and keeps only feature pages (docs/adr/0010)", async () => {
     const manifest = (await (await call(on, "/manifest.webmanifest")).json()) as { start_url: string; scope: string; display: string; icons: { src: string }[] };
-    expect(manifest).toMatchObject({ start_url: "/features/topic-index", scope: "/", display: "standalone" });
+    expect(manifest).toMatchObject({ id: "/features/topic-index", start_url: "/", scope: "/", display: "standalone" });
+    // On a deployment without the app's files, on the topic index's page.
+    const bare = (await (await call({ ...on, ASSETS: undefined } as unknown as typeof on, "/manifest.webmanifest")).json()) as { start_url: string };
+    expect(bare.start_url).toBe("/features/topic-index");
     for (const { src } of manifest.icons) {
       const icon = await call(on, src);
       expect(icon.headers.get("content-type")).toBe("image/png");
