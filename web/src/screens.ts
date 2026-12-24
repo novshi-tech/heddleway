@@ -18,7 +18,7 @@ export const SCREENS: Screen[] = [
   { path: "/now", label: "今やること", icon: Inbox, section: "業務", current: null },
   { path: "/suggestions", label: "提案", icon: Sparkles, section: "業務", current: null },
   { path: "/lists", label: "リスト", icon: List, section: "業務", current: null },
-  { path: "/connections", label: "接続・連携", icon: Plug, section: "設定", current: "/connections" },
+  { path: "/connections", label: "接続・連携", icon: Plug, section: "設定", current: null },
   { path: "/admin/services", label: "サービス管理", icon: Blocks, section: "管理", current: "/admin/services" },
   { path: "/admin/apps", label: "アプリ管理", icon: KeyRound, section: "管理", current: "/admin/apps" },
   { path: "/admin/local-services", label: "ローカルサービス管理", icon: Server, section: "管理", current: "/admin/local-services" },

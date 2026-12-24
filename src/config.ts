@@ -94,6 +94,9 @@ export interface ServiceConfig {
   binding?: string;
   // Mail over IMAP and SMTP instead of an HTTP API (docs/adr/0016). `base_url` is not used.
   mail?: MailConfig;
+  // Which account a connection signs in as, for the connections page: a GET the user's credential can make,
+  // and the property of its JSON answer to show ("user.email"). Read once, after connecting (src/account.ts).
+  account?: { path: string; field: string };
   auth: HeadersAuth | BasicAuth | OAuth2Auth | ClientCredentialsAuth | IdentityAuth;
 }
 
@@ -115,6 +118,9 @@ export function parseServices(raw: unknown): Services {
       requireMail(name, config.mail);
       if (config.auth?.type !== "basic") throw new Error(`service ${name}: mail needs basic auth`);
     } else requireHttps(name, "base_url", config.base_url);
+    if (config.account !== undefined && !(typeof config.account?.path === "string" && config.account.path.startsWith("/") && typeof config.account.field === "string")) {
+      throw new Error(`service ${name}: account needs a path starting with / and a field`);
+    }
     const auth = config.auth;
     if (auth?.type === "oauth2") {
       requireHttps(name, "authorization_url", auth.authorization_url);
@@ -139,6 +145,7 @@ export function parseServices(raw: unknown): Services {
     services[name] = {
       display_name: config.display_name || name,
       ...(config.provider ? { provider: config.provider } : {}),
+      ...(config.account ? { account: { path: config.account.path, field: config.account.field } } : {}),
       base_url: config.mail !== undefined ? MAIL_BASE_URL : config.base_url.replace(/\/+$/, ""),
       ...(config.binding ? { binding: config.binding } : {}),
       ...(config.mail !== undefined ? { mail: config.mail } : {}),

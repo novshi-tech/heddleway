@@ -79,7 +79,7 @@ export function NowScreen({ search, enabled }: { search: NowSearch; enabled: boo
       </ScreenHeader>
       {!enabled && (
         <p className="border-b bg-surface px-3 py-2">
-          トピック索引は無効です。新しいメッセージは取り込まれません。<a href="/connections" className="text-primary underline">接続・連携を開く</a>
+          トピック索引は無効です。新しいメッセージは取り込まれません。<Link to="/connections" className="text-primary underline">接続・連携を開く</Link>
         </p>
       )}
       {now.suggestions > 0 && (

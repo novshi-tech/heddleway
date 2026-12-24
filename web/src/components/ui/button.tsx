@@ -10,6 +10,7 @@ export const buttonVariants = cva(
       variant: {
         primary: "border-primary bg-primary text-primary-foreground hover:opacity-90",
         secondary: "border-input bg-background text-foreground hover:bg-surface",
+        danger: "border-danger bg-background text-danger hover:bg-surface",
       },
     },
     defaultVariants: { variant: "secondary" },

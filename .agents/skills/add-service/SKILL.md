@@ -49,6 +49,8 @@ API の公式ドキュメントを読んで、次を確かめる。推測で書�
   // 接続を追加する画面で、この名前ごとにまとめて並ぶ。なければ「その他」
   "provider": "提供元",
   "base_url": "https://api.example.com",
+  // 省略可。接続したアカウントを画面に表示するための、本人の情報を返す GET のパスと、応答の中の項目
+  "account": { "path": "/me", "field": "user.email" },
   "auth": { "type": "headers", "headers": [{ "name": "x-api-key", "label": "API キー" }] }
 }
 ```

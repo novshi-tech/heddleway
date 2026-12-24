@@ -66,7 +66,7 @@ async function appUser(request: Request, env: Env): Promise<Session | Response> 
   return user;
 }
 
-function json(body: unknown, status = 200): Response {
+export function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { "cache-control": "no-store" } });
 }
 
@@ -92,23 +92,27 @@ export async function me(request: Request, env: Env): Promise<Response> {
   });
 }
 
+// What every path of the API checks: the session, and for a POST the origin and that the body is JSON.
+export async function uiRequest(request: Request, env: Env): Promise<{ user: Session; body: unknown } | Response> {
+  if (request.method === "POST" && !sameOrigin(request, env)) return json({ error: "forbidden" }, 403);
+  const user = await appUser(request, env);
+  if (user instanceof Response) return user;
+  if (request.method !== "POST") return { user, body: undefined };
+  if (!(request.headers.get("content-type") ?? "").startsWith("application/json")) return json({ error: "json_only" }, 415);
+  try {
+    return { user, body: await request.json() };
+  } catch {
+    return json({ error: "invalid" }, 400);
+  }
+}
+
 // The API a feature offers to its screens (Feature.ui).
 export async function featureApi(request: Request, env: Env, name: string, path: string, ctx: ExecutionContext): Promise<Response> {
   const f = feature(env, name);
   if (!f?.ui || name !== f.name) return json({ error: "not_found" }, 404);
+  const asked = await uiRequest(request, env);
+  if (asked instanceof Response) return asked;
   const method = request.method === "POST" ? "POST" : "GET";
-  if (method === "POST" && !sameOrigin(request, env)) return json({ error: "forbidden" }, 403);
-  const user = await appUser(request, env);
-  if (user instanceof Response) return user;
-  let body: unknown;
-  if (method === "POST") {
-    if (!(request.headers.get("content-type") ?? "").startsWith("application/json")) return json({ error: "json_only" }, 415);
-    try {
-      body = await request.json();
-    } catch {
-      return json({ error: "invalid" }, 400);
-    }
-  }
-  const result = await f.ui(user.sub, { method, path, query: new URL(request.url).searchParams, body }, ctx);
+  const result = await f.ui(asked.user.sub, { method, path, query: new URL(request.url).searchParams, body: asked.body }, ctx);
   return result ? json(result.body, result.status) : json({ error: "not_found" }, 404);
 }

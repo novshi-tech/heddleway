@@ -62,7 +62,7 @@ async function connected(userId: string, tokens: Tokens, service = "freee") {
   expect(res.status).toBe(303);
   const credentials = await vaultFor(env, userId).list();
   const added = credentials[credentials.length - 1];
-  expect(res.headers.get("location")).toBe(`/connections?added=${added.id}`);
+  expect(res.headers.get("location")).toBe(`/app/connections?added=${service}`);
   return added;
 }
 
@@ -111,12 +111,14 @@ describe("connecting an OAuth service", () => {
 
     const wrongState = await SELF.fetch(`${BASE}/connect/callback?code=x&state=other`, {
       headers: { cookie: `${await sessionCookie(alice)}; ${connectCookie}` },
+      redirect: "manual",
     });
-    expect(wrongState.status).toBe(400);
+    expect(wrongState.headers.get("location")).toBe("/app/connections?error=expired&service=freee");
     const otherUser = await SELF.fetch(`${BASE}/connect/callback?code=x&state=${state}`, {
       headers: { cookie: `${await sessionCookie(bob)}; ${connectCookie}` },
+      redirect: "manual",
     });
-    expect(otherUser.status).toBe(400);
+    expect(otherUser.headers.get("location")).toBe("/app/connections?error=expired&service=freee");
     expect(await vaultFor(env, alice).list()).toEqual([]);
     expect(await vaultFor(env, bob).list()).toEqual([]);
   });
@@ -127,8 +129,9 @@ describe("connecting an OAuth service", () => {
     const code = b64url({ challenge: "not-the-challenge", tokens: { access_token: "x" } });
     const res = await SELF.fetch(`${BASE}/connect/callback?code=${code}&state=${state}`, {
       headers: { cookie: `${await sessionCookie(alice)}; ${cookieValue(started, "__Host-gw-connect")}` },
+      redirect: "manual",
     });
-    expect(res.status).toBe(502);
+    expect(res.headers.get("location")).toBe("/app/connections?error=failed&service=freee");
     expect(await vaultFor(env, alice).list()).toEqual([]);
   });
 
@@ -208,9 +211,9 @@ describe("refreshing upstream tokens", () => {
 
     const res = await connect(alice, { access_token: "fresh", refresh_token: "rt-f", expires_in: 21600 }, { service: "freee", credential: cred.id });
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe(`/connections?reconnected=${cred.id}`);
+    expect(res.headers.get("location")).toBe("/app/connections?reconnected=freee");
     const list = await vaultFor(env, alice).list();
-    expect(list).toEqual([{ id: cred.id, service: "freee", label: "freee", createdAt: cred.createdAt }]);
+    expect(list).toEqual([{ id: cred.id, service: "freee", label: "freee", createdAt: cred.createdAt, account: "" }]);
     expect(await upstreamAuthorization(await callFreee(alice, cred.id))).toBe("Bearer fresh");
   });
 

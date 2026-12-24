@@ -15,19 +15,31 @@ export function DialogBox({ className, ...props }: ComponentProps<typeof Base.Po
   );
 }
 
+/** The box's top line: its name and a way out. */
+export function DialogTop({ title }: { title: string }) {
+  return (
+    <div className="flex flex-none items-center border-b pl-4">
+      <Base.Title className="flex-1 font-bold">{title}</Base.Title>
+      <Base.Close aria-label="閉じる" className="grid size-11 cursor-pointer place-items-center text-muted">
+        <X aria-hidden size={16} />
+      </Base.Close>
+    </div>
+  );
+}
+
+export const DialogBody = ({ children }: { children: ReactNode }) => <div className="min-h-0 overflow-y-auto px-4 py-3">{children}</div>;
+
+/** The buttons at the end of a box. */
+export const DialogActions = ({ children }: { children: ReactNode }) => <div className="mt-4 flex flex-wrap justify-end gap-2">{children}</div>;
+
 /** A button that opens a box with a title, something to read, and a way out. */
 export function InfoDialog({ trigger, title, children }: { trigger: ReactElement; title: string; children: ReactNode }) {
   return (
     <Dialog>
       <Base.Trigger render={trigger} />
       <DialogBox>
-        <div className="flex flex-none items-center border-b pl-4">
-          <Base.Title className="flex-1 font-bold">{title}</Base.Title>
-          <Base.Close aria-label="閉じる" className="grid size-11 cursor-pointer place-items-center text-muted">
-            <X aria-hidden size={16} />
-          </Base.Close>
-        </div>
-        <div className="min-h-0 overflow-y-auto px-4 py-3">{children}</div>
+        <DialogTop title={title} />
+        <DialogBody>{children}</DialogBody>
       </DialogBox>
     </Dialog>
   );

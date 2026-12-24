@@ -16,11 +16,15 @@ export interface Me {
 /** The session is gone: only signing in again helps, so nothing retries it. */
 export class SignedOut extends Error {}
 
-/** The Worker understood the request and said no (gone, not allowed now): sending it again changes nothing. */
+/**
+ * The Worker understood the request and said no (gone, not allowed now): sending it again changes nothing.
+ * `reason`: what to tell the user, when the Worker says it in words.
+ */
 export class Refused extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly reason?: string,
   ) {
     super(message);
   }
@@ -34,12 +38,13 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   // keepalive: a write goes out even while the page is closing.
   const response = await fetch(`/ui/api${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body), keepalive: true });
   if (response.status === 401) throw new SignedOut("signed out");
-  if (response.status === 409 && ((await response.clone().json().catch(() => null)) as { error?: string } | null)?.error === "user_changed") {
+  const refusal = response.status >= 400 && response.status < 500 ? ((await response.json().catch(() => null)) as { error?: string; message?: string } | null) : null;
+  if (response.status === 409 && refusal?.error === "user_changed") {
     // Someone else signed in from another tab: this page is not theirs.
     location.reload();
     throw new SignedOut("another user signed in");
   }
-  if (response.status >= 400 && response.status < 500) throw new Refused(`${path}: ${response.status}`, response.status);
+  if (response.status >= 400 && response.status < 500) throw new Refused(`${path}: ${response.status}`, response.status, refusal?.message);
   if (!response.ok) throw new Error(`${path}: ${response.status}`);
   return response.json() as Promise<T>;
 }

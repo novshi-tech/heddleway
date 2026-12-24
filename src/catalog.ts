@@ -4,7 +4,7 @@ import type { OAuth2Auth, ServiceConfig, Services } from "./config";
 // using its name. An OAuth service is offered only once its client's
 // OAUTH_<CLIENT>_CLIENT_ID / _CLIENT_SECRET are set (see docs/deploy.md).
 
-function google(display_name: string, base_url: string, scope: string): ServiceConfig {
+function google(display_name: string, base_url: string, scope: string, account?: ServiceConfig["account"]): ServiceConfig {
   const auth: OAuth2Auth = {
     type: "oauth2",
     client: "google",
@@ -14,7 +14,7 @@ function google(display_name: string, base_url: string, scope: string): ServiceC
     // A refresh token is issued only with offline access, and again only with consent.
     authorize_params: { access_type: "offline", prompt: "consent" },
   };
-  return { display_name, provider: "Google", base_url, auth };
+  return { display_name, provider: "Google", base_url, auth, ...(account ? { account } : {}) };
 }
 
 const GRAPH_SCOPE = [
@@ -108,6 +108,7 @@ export function catalog(env: Env): Services {
     freee: {
       provider: "freee",
       base_url: "https://api.freee.co.jp",
+      account: { path: "/api/1/users/me", field: "user.email" },
       auth: {
         type: "oauth2",
         client: "freee",
@@ -115,12 +116,14 @@ export function catalog(env: Env): Services {
         token_url: "https://accounts.secure.freee.co.jp/public_api/token",
       },
     },
-    gmail: google("Gmail", "https://gmail.googleapis.com", "https://www.googleapis.com/auth/gmail.modify"),
-    drive: google("Google Drive", "https://www.googleapis.com", "https://www.googleapis.com/auth/drive"),
+    gmail: google("Gmail", "https://gmail.googleapis.com", "https://www.googleapis.com/auth/gmail.modify", { path: "/gmail/v1/users/me/profile", field: "emailAddress" }),
+    drive: google("Google Drive", "https://www.googleapis.com", "https://www.googleapis.com/auth/drive", { path: "/drive/v3/about?fields=user", field: "user.emailAddress" }),
     calendar: google(
       "Google Calendar",
       "https://www.googleapis.com",
       "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.freebusy",
+      // The primary calendar's ID is the account's address.
+      { path: "/calendar/v3/users/me/calendarList/primary", field: "id" },
     ),
     docs: google("Google Docs", "https://docs.googleapis.com", "https://www.googleapis.com/auth/documents"),
     sheets: google("Google Sheets", "https://sheets.googleapis.com", "https://www.googleapis.com/auth/spreadsheets"),
@@ -137,6 +140,7 @@ export function catalog(env: Env): Services {
       "Google Tasks",
       "https://www.googleapis.com",
       "https://www.googleapis.com/auth/tasks https://www.googleapis.com/auth/userinfo.email",
+      { path: "/oauth2/v3/userinfo", field: "email" },
     ),
     // Read spaces and members; read, post, edit and delete messages and add reactions (the topic index's 0045;
     // `chat.messages` replaced `chat.messages.readonly` + `chat.messages.create` so the agent can fix its own posts).
@@ -153,6 +157,7 @@ export function catalog(env: Env): Services {
       display_name: "Slack",
       provider: "Slack",
       base_url: "https://slack.com/api",
+      account: { path: "/auth.test", field: "user" },
       auth: {
         type: "oauth2",
         client: "slack",
@@ -170,6 +175,7 @@ export function catalog(env: Env): Services {
       display_name: "Jira",
       provider: "Atlassian",
       base_url: "https://api.atlassian.com",
+      account: { path: "/me", field: "email" },
       auth: {
         type: "oauth2",
         client: "atlassian",
@@ -185,6 +191,7 @@ export function catalog(env: Env): Services {
       display_name: "Confluence",
       provider: "Atlassian",
       base_url: "https://api.atlassian.com",
+      account: { path: "/me", field: "email" },
       auth: {
         type: "oauth2",
         client: "atlassian",
@@ -217,6 +224,7 @@ export function catalog(env: Env): Services {
       display_name: "X",
       provider: "X",
       base_url: "https://api.x.com",
+      account: { path: "/2/users/me", field: "data.username" },
       auth: {
         type: "oauth2",
         client: "x",
@@ -240,6 +248,7 @@ export function catalog(env: Env): Services {
       display_name: "Microsoft Graph",
       provider: "Microsoft",
       base_url: "https://graph.microsoft.com",
+      account: { path: "/v1.0/me", field: "userPrincipalName" },
       auth: {
         type: "oauth2",
         client: "microsoft",

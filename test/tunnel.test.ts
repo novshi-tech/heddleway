@@ -151,7 +151,7 @@ describe("pairing", () => {
     expect(text).toContain(started.thumbprint);
 
     const approved = await ownerPost("/pair", { code: started.code, name: "boid", decision: "approve" }, owner);
-    expect(approved.headers.get("location")).toMatch(/^\/connections\?paired=/);
+    expect(approved.headers.get("location")).toBe("/app/connections?pairing=done");
     const polled = await poll(started.pairing_id);
     expect(polled.body).toMatchObject({ status: "approved", name: "boid", connect_url: `${BASE.replace(/^http/, "ws")}/tunnel/connect` });
     // Told once, then forgotten; the code cannot be used again.
@@ -176,7 +176,7 @@ describe("pairing", () => {
   it("can be denied", async () => {
     const started = await startPairing(await newKey(), "boid");
     const denied = await ownerPost("/pair", { code: started.code, name: "boid", decision: "deny" }, user());
-    expect(denied.headers.get("location")).toBe("/connections?pairing_denied=1");
+    expect(denied.headers.get("location")).toBe("/app/connections?pairing=denied");
     expect((await poll(started.pairing_id)).body.status).toBe("denied");
   });
 
@@ -222,7 +222,7 @@ describe("pairing", () => {
 
     const form = new URLSearchParams({ code: started.code, name: "legacy", decision: "approve", callback: "board", replace: old.id });
     const approved = await SELF.fetch(`${BASE}/pair`, { method: "POST", headers: { cookie: await cookie(owner), origin: ORIGIN }, body: form, redirect: "manual" });
-    expect(approved.headers.get("location")).toBe(`/connections?paired=${old.id}`);
+    expect(approved.headers.get("location")).toBe("/app/connections?pairing=done");
     expect((await poll(started.pairing_id)).body.service_id).toBe(old.id);
 
     // The old connection is cut and the old key no longer opens one; the new key does.

@@ -12,6 +12,7 @@ import { ListsScreen, type ListsSearch, TEAM_SECTIONS, type TeamSection } from "
 import { type NowSearch, NowScreen, SECTIONS } from "@/features/topic-index/now";
 import { SuggestionsScreen } from "@/features/topic-index/suggestions";
 import { WritesProvider } from "@/features/topic-index/writes";
+import { type ConnectionsSearch, ConnectionsScreen, readSearch } from "@/features/settings/connections";
 import { homeOf, type Screen, SCREENS, screensFor } from "@/screens";
 
 const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -146,10 +147,23 @@ const lists = createRoute({
   },
 });
 
+const connections = createRoute({
+  getParentRoute: () => root,
+  path: "/connections",
+  validateSearch: (search: Record<string, unknown>): ConnectionsSearch => readSearch(search),
+  component: function ConnectionsRoute() {
+    return (
+      <ScreenFrame screen={screenAt("/connections")}>
+        <ConnectionsScreen search={connections.useSearch()} />
+      </ScreenFrame>
+    );
+  },
+});
+
 const upcoming = SCREENS.filter((s) => s.current !== null).map((screen) =>
   createRoute({
     getParentRoute: () => root,
-    path: screen.path as Exclude<Screen["path"], "/now" | "/suggestions" | "/lists">,
+    path: screen.path as Exclude<Screen["path"], "/now" | "/suggestions" | "/lists" | "/connections">,
     component: () => (
       <ScreenFrame screen={screen}>
         <Upcoming screen={screen} />
@@ -159,7 +173,7 @@ const upcoming = SCREENS.filter((s) => s.current !== null).map((screen) =>
 );
 
 export function makeRouter(queryClient: QueryClient, history?: RouterHistory) {
-  return createRouter({ routeTree: root.addChildren([index, now, suggestions, lists, ...upcoming]), basepath: "/app", context: { queryClient }, history, defaultErrorComponent: LoadError });
+  return createRouter({ routeTree: root.addChildren([index, now, suggestions, lists, connections, ...upcoming]), basepath: "/app", context: { queryClient }, history, defaultErrorComponent: LoadError });
 }
 
 declare module "@tanstack/react-router" {
