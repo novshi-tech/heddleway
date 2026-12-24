@@ -154,7 +154,7 @@ export function buildServer(env: Env, props: McpProps, ctx: ExecutionContext): M
         ...(status.description ? { description: status.description } : {}),
       }));
       const services = [...new Set([...own.map((f) => f.name), ...Object.keys(config).filter((name) => directory.available(name)), ...local.map((l) => l.service)])];
-      const credentials = [...(await vault.list()), ...identity, ...local];
+      const credentials = [...(await vault.list()).map(({ account: _account, usedAt: _usedAt, ...c }) => c), ...identity, ...local];
       const mail = services.filter((s) => reaches(app, s) && Object.hasOwn(config, s) && config[s].mail);
       return json({
         gateway,

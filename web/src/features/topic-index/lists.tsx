@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Plus, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Message } from "@/components/message";
@@ -244,7 +244,7 @@ function ListFacts({ list }: { list: ListInfo }) {
       {sync?.status === "broken" && (
         <p className="w-full text-danger">
           {sync.reason ? `${sync.reason}。` : ""}
-          <a href="/connections" className="text-primary underline">接続・連携</a>
+          <Link to="/connections" className="text-primary underline">接続・連携</Link>
           で再接続してから、エージェントにリストの接続を依頼してください。
         </p>
       )}

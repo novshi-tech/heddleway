@@ -11,7 +11,7 @@ export const SETUP_PATH = "/setup";
 
 // The name Claude Code knows the connector by: one per deployment, so gateways of
 // several organizations can be added side by side (docs/adr/0004).
-function serverName(env: Env): string {
+export function serverName(env: Env): string {
   const host = new URL(publicUrl(env)).hostname;
   return `gateway-${host.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase()}`;
 }
@@ -28,14 +28,16 @@ function pluginRow(plugin: Plugin): Html {
 </li>`;
 }
 
-function claudeCode(plugins: Plugin[]): Html | false {
+/** What to type in Claude Code to get the plugins that are on a marketplace. */
+export function marketplaceCommands(plugins: Plugin[]): string[] {
   const listed = plugins.filter((p) => p.marketplace);
-  if (listed.length === 0) return false;
   const markets = [...new Map(listed.map((p) => [p.marketplace!.repo, p.marketplace!])).values()];
-  const lines = [
-    ...markets.map((m) => `/plugin marketplace add ${m.repo}`),
-    ...listed.map((p) => `/plugin install ${p.name}@${p.marketplace!.name}`),
-  ];
+  return [...markets.map((m) => `/plugin marketplace add ${m.repo}`), ...listed.map((p) => `/plugin install ${p.name}@${p.marketplace!.name}`)];
+}
+
+function claudeCode(plugins: Plugin[]): Html | false {
+  const lines = marketplaceCommands(plugins);
+  if (lines.length === 0) return false;
   return html`<p class="hint">Claude Code では zip を使わず、マーケットプレイスから入れます。使わない提供元のプラグインは省いてかまいません。</p>
 <pre><code>${lines.join("\n")}</code></pre>`;
 }

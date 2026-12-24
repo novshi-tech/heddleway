@@ -74,6 +74,14 @@ describe("parseServices", () => {
     expect(ok.freee.auth.type).toBe("oauth2");
   });
 
+  it("keeps where to ask for the account, and refuses a half-written one", () => {
+    const account = { path: "/me", field: "user.email" };
+    expect(parseServices({ x: { base_url: "https://api.example.com", auth, account } }).x.account).toEqual(account);
+    for (const bad of [{ path: "me", field: "email" }, { path: "/me" }, "email"]) {
+      expect(() => parseServices({ x: { base_url: "https://api.example.com", auth, account: bad } })).toThrow(/account/);
+    }
+  });
+
   it("accepts client_auth post or basic only", () => {
     const oauth = { type: "oauth2", authorization_url: "https://a.example/authorize", token_url: "https://a.example/token" };
     const parsed = parseServices({ x: { base_url: "https://api.example.com", auth: { ...oauth, client_auth: "basic" } } });

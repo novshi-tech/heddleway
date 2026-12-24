@@ -3,12 +3,12 @@ const time = new Intl.DateTimeFormat("ja-JP", { hour: "numeric", minute: "2-digi
 const day = new Intl.DateTimeFormat("ja-JP", { month: "numeric", day: "numeric" });
 
 /** A list's column: the time today, the date before that. */
-export function shortWhen(iso: string, now = new Date()): string {
+export function shortWhen(iso: string | number, now = new Date()): string {
   const at = new Date(iso);
   return sameDay(at, now) ? time.format(at) : day.format(at);
 }
 
-export function fullWhen(iso: string, now = new Date()): string {
+export function fullWhen(iso: string | number, now = new Date()): string {
   const at = new Date(iso);
   return sameDay(at, now) ? `今日 ${time.format(at)}` : `${day.format(at)} ${time.format(at)}`;
 }
@@ -20,7 +20,7 @@ export function dueDay(at: string): string {
 }
 
 /** A day that may be in another year. */
-export function fullDay(iso: string, now = new Date()): string {
+export function fullDay(iso: string | number, now = new Date()): string {
   const at = new Date(iso);
   return at.getFullYear() === now.getFullYear() ? day.format(at) : `${at.getFullYear()}/${day.format(at)}`;
 }

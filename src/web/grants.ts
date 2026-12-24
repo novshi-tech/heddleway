@@ -7,7 +7,7 @@ import { redirect, sameOrigin, session, type Session } from "./session";
 // The apps a user let into the gateway (Claude, the topic index, ...): each sign-in through
 // /authorize is one grant. Revoking one cuts that app's access and refresh tokens.
 
-type GrantEnv = Env & { OAUTH_PROVIDER: OAuthHelpers };
+export type GrantEnv = Env & { OAUTH_PROVIDER: OAuthHelpers };
 
 // Set on the grant when it is created (authorize.ts), so listing needs no client lookup.
 export interface GrantMetadata {
@@ -31,13 +31,13 @@ export async function listGrants(env: GrantEnv, userId: string): Promise<GrantSu
 }
 
 // A metadata-document client's ID is the URL of its document; a registered one's is random.
-function clientName(grant: GrantSummary): string {
+export function clientName(grant: GrantSummary): string {
   const named = (grant.metadata as Partial<GrantMetadata> | undefined)?.client;
   if (named) return named;
   return grant.clientId.startsWith("https://") ? new URL(grant.clientId).hostname : "名前のないアプリ";
 }
 
-function where(grant: GrantSummary): string {
+export function where(grant: GrantSummary): string {
   return grant.redirectUri ? new URL(grant.redirectUri).hostname : "";
 }
 
@@ -52,7 +52,7 @@ export function grantRows(grants: GrantSummary[]): Html {
   return html`<ul class="list">${rows}</ul>`;
 }
 
-async function findGrant(env: GrantEnv, user: Session, id: string): Promise<GrantSummary | undefined> {
+export async function findGrant(env: GrantEnv, user: Session, id: string): Promise<GrantSummary | undefined> {
   return (await listGrants(env, user.sub)).find((g) => g.id === id);
 }
 

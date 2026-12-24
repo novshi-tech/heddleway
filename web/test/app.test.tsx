@@ -15,6 +15,12 @@ const ME: Me = {
 };
 
 const LISTS = { userId: "user-1", name: "山田 花子", lists: [], guides: [{ title: "Gmail", text: "", ask: "トピック索引に Gmail を接続して" }] };
+const SETTINGS: Record<string, unknown> = {
+  connections: { connections: [], builtin: [], available: [], features: [] },
+  grants: { apps: [] },
+  "local-services": { pairing: false, callable: null, services: [] },
+  agent: { url: "https://gw.example/mcp", host: "gw.example", name: "Acme Gateway", command: "claude mcp add", marketplace: [], plugins: [], skills: { uploaded: false, builtin: null } },
+};
 const NOW = { at: "2026-12-24T00:00:00Z", lists: [], suggestions: 0, sections: { mine: [], attention: [], awaiting: [], triage: [] } };
 
 let answer: () => Response;
@@ -33,7 +39,7 @@ const links = () => menu().getAllByRole("link").map((a) => a.getAttribute("aria-
 
 beforeEach(() => {
   answer = () => Response.json(ME);
-  vi.stubGlobal("fetch", vi.fn(async (path: string) => (path.endsWith("/topic-index/now") ? Response.json(NOW) : path.endsWith("/topic-index/lists") ? Response.json(LISTS) : answer())));
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => (path.includes("/settings/") ? Response.json(SETTINGS[path.split("/").pop()!]) : path.endsWith("/topic-index/now") ? Response.json(NOW) : path.endsWith("/topic-index/lists") ? Response.json(LISTS) : answer())));
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("scrollTo", () => {});
 });
@@ -109,8 +115,9 @@ describe("The menu", () => {
 
 describe("A screen", () => {
   it("that is not built yet links to the page that does the job now", async () => {
-    open("/app/connections");
-    expect((await screen.findByRole("link", { name: "現在の画面を開く" })).getAttribute("href")).toBe("/connections");
+    answer = () => Response.json({ ...ME, admin: true });
+    open("/app/admin/services");
+    expect((await screen.findByRole("link", { name: "現在の画面を開く" })).getAttribute("href")).toBe("/admin/services");
   });
 
   it("that is not the user's, or does not exist, is not found", async () => {

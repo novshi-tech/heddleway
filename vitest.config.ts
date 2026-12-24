@@ -225,6 +225,11 @@ async function upstream(request: Request): Promise<Response> {
   if (url.origin === ENTRA) return oauthServer(request, GRAPH);
   if (url.origin === GOOGLE_OAUTH) return oauthServer(request, DOCS);
   if (url.origin === APP_LOGIN) return appLogin(request);
+  // freee's own endpoint for who is signed in (src/account.ts): "as-<name>" is a token of <name>.
+  if (url.pathname === "/api/1/users/me") {
+    const name = /^Bearer as-(.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+    return name ? Response.json({ user: { id: 1, email: `${name}@example.com` } }) : Response.json({}, { status: 401 });
+  }
   if (url.pathname === "/redirect") {
     return new Response(null, { status: 302, headers: { location: "https://download.example.com/file" } });
   }

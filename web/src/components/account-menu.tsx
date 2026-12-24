@@ -19,6 +19,8 @@ export function AccountMenu({ me, screens = [], trigger, align }: { me: Me; scre
           <div className="border-b px-2.5 pt-1.5 pb-2">
             <p className="font-semibold">{me.user.name}</p>
             <p className="text-xs text-muted">{me.organization}</p>
+            {/* An admin is set by this ID in the deployment's settings. */}
+            <p className="mt-1 max-w-64 text-xs break-all text-muted select-all">ユーザー ID: {me.user.id}</p>
           </div>
           {screens.map((s) => (
             <MenuItem key={s.path} render={<Link to={s.path} />}>

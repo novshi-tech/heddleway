@@ -1,3 +1,4 @@
+import { learnAccount } from "../account";
 import { checkMailLogin } from "../mail/adapter";
 import { dialSocket } from "../mail/socket";
 import { organizationName, publicUrl, type ServiceConfig, type Services } from "../config";
@@ -21,12 +22,12 @@ export const CONNECT_CALLBACK_PATH = "/connect/callback";
 const CONNECT_COOKIE = "__Host-gw-connect";
 
 // Providers listed first on the service picker, in this order; the rest follow.
-const PROVIDER_ORDER = ["Google", "Microsoft", "freee"];
-const OTHER_PROVIDER = "その他";
+export const PROVIDER_ORDER = ["Google", "Microsoft", "freee"];
+export const OTHER_PROVIDER = "その他";
 
 const addedOn = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "long", day: "numeric" });
 
-function displayName(services: Services, service: string): string {
+export function displayName(services: Services, service: string): string {
   return (Object.hasOwn(services, service) && services[service].display_name) || service;
 }
 
@@ -36,7 +37,7 @@ function howToConnect(config: ServiceConfig): string {
 
 // Services a user can add from the picker: identity services need nothing, and an
 // OAuth service is offered only once the gateway has its client.
-function addable(directory: Directory): [string, ServiceConfig][] {
+export function addable(directory: Directory): [string, ServiceConfig][] {
   return Object.entries(directory.services).filter(([name, config]) => config.auth.type !== "identity" && directory.available(name));
 }
 
@@ -239,6 +240,21 @@ function alreadyConnectedPage(env: Env, user: Session, services: Services, crede
   );
 }
 
+// Checks and stores the values the user entered for a service. `message` is for the user.
+export async function storeCredential(env: Env, userId: string, service: string, secrets: Record<string, string>): Promise<{ id: string } | { connected: true } | { message: string }> {
+  const upstream = await getUpstream(env, service);
+  if (!upstream) return { message: `不明なサービスです: ${service}` };
+  // A mail account is checked by signing in once, so a mistyped app password shows up here (docs/adr/0016).
+  if (upstream.config.mail && upstream.config.auth.type === "basic") {
+    const username = upstream.config.auth.username ?? secrets.username?.trim() ?? "";
+    const problem = await checkMailLogin(upstream.config.mail, dialSocket, username, secrets.password?.trim() ?? "");
+    if (problem) return { message: problem };
+  }
+  const result = await vaultFor(env, userId).add(upstream, secrets);
+  if ("error" in result) return result.error === ALREADY_CONNECTED ? { connected: true } : { message: result.error };
+  return { id: result.id };
+}
+
 export async function addCredential(request: Request, env: Env): Promise<Response> {
   if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
   const user = await session(request, env);
@@ -249,19 +265,9 @@ export async function addCredential(request: Request, env: Env): Promise<Respons
     if (key.startsWith("h:") && typeof value === "string") secrets[key.slice(2)] = value;
   }
   const service = String(form.get("service") ?? "");
-  const upstream = await getUpstream(env, service);
-  if (!upstream) return errorPage("保存できませんでした", `unknown service: ${service}`, 400);
-  // A mail account is checked by signing in once, so a mistyped app password shows up here (docs/adr/0016).
-  if (upstream.config.mail && upstream.config.auth.type === "basic") {
-    const username = upstream.config.auth.username ?? secrets.username?.trim() ?? "";
-    const problem = await checkMailLogin(upstream.config.mail, dialSocket, username, secrets.password?.trim() ?? "");
-    if (problem) return errorPage("保存できませんでした", problem, 400, [`/connections/new/${service}`, "入力に戻る"]);
-  }
-  const result = await vaultFor(env, user.sub).add(upstream, secrets);
-  if ("error" in result) {
-    if (result.error === ALREADY_CONNECTED) return redirect(`/connections/new/${service}`);
-    return errorPage("保存できませんでした", result.error, 400, [`/connections/new/${service}`, "入力に戻る"]);
-  }
+  const result = await storeCredential(env, user.sub, service, secrets);
+  if ("connected" in result) return redirect(`/connections/new/${service}`);
+  if ("message" in result) return errorPage("保存できませんでした", result.message, 400, [`/connections/new/${service}`, "入力に戻る"]);
   return redirect(`/connections?added=${result.id}`);
 }
 
@@ -302,34 +308,52 @@ type PendingConnect = {
   credential?: string;
 };
 
-export async function connectStart(request: Request, env: Env): Promise<Response> {
-  if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
-  const user = await session(request, env);
-  if (!user) return redirect("/login");
-  const form = await request.formData();
-  const service = String(form.get("service") ?? "");
+// Where to sign in to connect the service, and the cookie that ties the way back to this user. With
+// `credential`, reconnects it in place.
+export async function beginConnect(env: Env, userId: string, service: string, credential?: string): Promise<{ location: string; cookie: string } | { connected: true } | { message: string; status: number }> {
   const upstream = await getUpstream(env, service);
   const auth = upstream?.config.auth;
-  if (!upstream || auth?.type !== "oauth2") return errorPage("つなげませんでした", `このサービスはサインインでつなぐ方式ではありません: ${service}`, 400);
+  if (!upstream || auth?.type !== "oauth2") return { message: `サインインで接続するサービスではありません: ${service}`, status: 400 };
   const { config, client } = upstream;
-  if (!client) return errorPage("つなげませんでした", `${config.display_name} につなぐための設定がまだありません。管理者に連絡してください。`, 500);
-  const credential = String(form.get("credential") ?? "") || undefined;
-  if (credential && (await vaultFor(env, user.sub).get(credential))?.service !== service) {
-    return errorPage("つなげませんでした", "つなぎ直そうとした接続が見つかりません。一覧から新しく追加してください。", 400);
-  }
+  if (!client) return { message: `${config.display_name ?? service} の OAuth クライアントが未設定です。管理者に連絡してください。`, status: 500 };
+  const vault = vaultFor(env, userId);
+  if (credential && (await vault.get(credential))?.service !== service) return { message: "再接続する接続が見つかりません。新しく追加してください。", status: 400 };
+  if (!credential && (await vault.list()).some((c) => c.service === service)) return { connected: true };
 
   const state = randomToken();
   const verifier = randomToken();
-  if (!credential && (await vaultFor(env, user.sub).list()).some((c) => c.service === service)) return redirect(`/connections/new/${service}`);
-  const pending: PendingConnect = { verifier, user: user.sub, service, credential };
+  const pending: PendingConnect = { verifier, user: userId, service, credential };
   const { token } = await signToken(env.SIGNING_KEY, publicUrl(env), "connect", state, { ...pending }, LOGIN_TTL_SECONDS);
   const location = upstreamAuthorizationUrl(auth, client, {
     redirectUri: `${publicUrl(env)}${CONNECT_CALLBACK_PATH}`,
     state,
     codeChallenge: await s256(verifier),
   });
-  return redirect(location, new Headers({ "set-cookie": cookie(CONNECT_COOKIE, token, LOGIN_TTL_SECONDS) }));
+  return { location, cookie: cookie(CONNECT_COOKIE, token, LOGIN_TTL_SECONDS) };
 }
+
+export async function connectStart(request: Request, env: Env): Promise<Response> {
+  if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
+  const user = await session(request, env);
+  if (!user) return redirect("/login");
+  const form = await request.formData();
+  const service = String(form.get("service") ?? "");
+  const begun = await beginConnect(env, user.sub, service, String(form.get("credential") ?? "") || undefined);
+  if ("connected" in begun) return redirect(`/connections/new/${service}`);
+  if ("message" in begun) return errorPage("接続できませんでした", begun.message, begun.status);
+  return redirect(begun.location, new Headers({ "set-cookie": begun.cookie }));
+}
+
+// Why connecting did not finish. The app has its own words for each (web/src/features/settings/).
+const CONNECT_ERRORS = {
+  expired: { status: 400, text: () => "有効期限が切れたか、別のタブで操作した可能性があります。もう一度接続してください。" },
+  denied: { status: 400, text: (name: string) => `${name} で許可されませんでした。接続するには、もう一度操作して許可してください。` },
+  unconfigured: { status: 500, text: (name: string) => `${name} の設定が変更されました。管理者に連絡してください。` },
+  connected: { status: 409, text: (name: string) => `${name} は接続済みです。1 つのサービスに接続できるアカウントは 1 つです。` },
+  gone: { status: 400, text: () => "再接続する接続が見つかりません。新しく追加してください。" },
+  failed: { status: 502, text: (name: string) => `${name} との接続を完了できませんでした。時間をおいて再度操作し、解決しない場合は管理者に連絡してください。` },
+} as const;
+export type ConnectError = keyof typeof CONNECT_ERRORS;
 
 export async function connectCallback(request: Request, env: Env): Promise<Response> {
   const params = new URL(request.url).searchParams;
@@ -338,16 +362,19 @@ export async function connectCallback(request: Request, env: Env): Promise<Respo
   const pending = stored
     ? await verifyToken<PendingConnect>(env.SIGNING_KEY, publicUrl(env), "connect", stored)
     : null;
-  if (!user || !pending || pending.sub !== params.get("state") || pending.user !== user.sub) {
-    return errorPage("つなげませんでした", "時間がたちすぎたか、別のタブで操作した可能性があります。一覧からもう一度つないでください。", 400);
-  }
-  const code = params.get("code");
-  const upstream = await getUpstream(env, pending.service);
+  const upstream = pending ? await getUpstream(env, pending.service) : null;
   const config = upstream?.config;
-  const displayName = config?.display_name ?? pending.service;
-  if (!code) return errorPage("つなげませんでした", `${displayName} で許可されませんでした。つなぐ場合は、もう一度やり直して許可してください。`, 400);
+  const fail = (code: ConnectError) => {
+    const headers = new Headers({ "set-cookie": cookie(CONNECT_COOKIE, "", 0) });
+    if (hasApp(env)) return redirect(`/app/connections?${new URLSearchParams({ error: code, ...(pending ? { service: pending.service } : {}) })}`, headers);
+    const { status, text } = CONNECT_ERRORS[code];
+    return errorPage("接続できませんでした", text(config?.display_name ?? pending?.service ?? ""), status);
+  };
+  if (!user || !pending || pending.sub !== params.get("state") || pending.user !== user.sub) return fail("expired");
+  const code = params.get("code");
+  if (!code) return fail("denied");
   const client = upstream?.client;
-  if (!upstream || config?.auth.type !== "oauth2" || !client) return errorPage("つなげませんでした", `${displayName} の設定が変わりました。管理者に連絡してください。`, 500);
+  if (!upstream || config?.auth.type !== "oauth2" || !client) return fail("unconfigured");
 
   try {
     const tokens = await exchangeCode(config.auth, client, {
@@ -356,15 +383,15 @@ export async function connectCallback(request: Request, env: Env): Promise<Respo
       redirectUri: `${publicUrl(env)}${CONNECT_CALLBACK_PATH}`,
     });
     const result = await vaultFor(env, user.sub).addOAuth(upstream, tokens, pending.credential);
-    if ("error" in result && result.error === ALREADY_CONNECTED) {
-      return errorPage("つなげませんでした", `${displayName} はもうつないでいます。1 つのサービスにつなげるアカウントは 1 つです。`, 409);
-    }
-    if ("error" in result) return errorPage("つなげませんでした", result.error, 400);
-    const notice = pending.credential ? `reconnected=${result.id}` : `added=${result.id}`;
-    return redirect(`/connections?${notice}`, new Headers({ "set-cookie": cookie(CONNECT_COOKIE, "", 0) }));
+    if ("error" in result) return fail(result.error === ALREADY_CONNECTED ? "connected" : "gone");
+    // Before going back, so that the list already names the account.
+    await learnAccount(env, user.sub, result, { authorization: `Bearer ${tokens.access_token}` });
+    const headers = new Headers({ "set-cookie": cookie(CONNECT_COOKIE, "", 0) });
+    const done = pending.credential ? "reconnected" : "added";
+    return redirect(hasApp(env) ? `/app/connections?${done}=${pending.service}` : `/connections?${done}=${result.id}`, headers);
   } catch (error) {
     if (!(error instanceof UpstreamOAuthError)) throw error;
     console.warn(JSON.stringify({ type: "connect_failed", service: pending.service, reason: error.message }));
-    return errorPage("つなげませんでした", `${displayName} との接続を完了できませんでした。しばらくしてからやり直し、続くときは管理者に連絡してください。`, 502);
+    return fail("failed");
   }
 }

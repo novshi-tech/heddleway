@@ -20,6 +20,7 @@ import {
 } from "../tunnel";
 import { connectionFor, type ConnectionStatus } from "../tunnel-connection";
 import { admin } from "./admin";
+import { hasApp } from "./app";
 import { masthead } from "./connections";
 import { Html, html } from "./html";
 import { page } from "./layout";
@@ -175,7 +176,7 @@ export async function pairSubmit(request: Request, env: Env): Promise<Response> 
   if (form.get("decision") !== "approve") {
     await registry.decidePairing(codeHash, "deny", POLL_TTL_MS);
     console.log(JSON.stringify({ type: "tunnel_pairing_denied", user: user.sub }));
-    return redirect("/connections?pairing_denied=1");
+    return redirect(hasApp(env) ? "/app/connections?pairing=denied" : "/connections?pairing_denied=1");
   }
   const name = String(form.get("name") ?? "").trim();
   const wanted = form.getAll("callback").map(String);
@@ -207,7 +208,7 @@ export async function pairSubmit(request: Request, env: Env): Promise<Response> 
   // so the old one is refused even before this.
   if (result.replaced) await connectionFor(env, service.id).reset(service.thumbprint);
   console.log(JSON.stringify({ type: "tunnel_paired", user: user.sub, service: service.id, name, ...(result.replaced ? { replaced: true } : {}) }));
-  return redirect(`/connections?paired=${service.id}`);
+  return redirect(hasApp(env) ? "/app/connections?pairing=done" : `/connections?paired=${service.id}`);
 }
 
 // GET /local-services/<id>: the owner chooses what the service may call back.

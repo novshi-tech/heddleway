@@ -13,6 +13,10 @@ export interface CredentialInfo {
   createdAt: number;
   // Set when the upstream rejected the refresh token.
   needsReconnect?: boolean;
+  // Which account it is at the service (src/account.ts); '' when the service does not say, absent until asked.
+  account?: string;
+  // When a request was last sent with it, to the hour.
+  usedAt?: number;
 }
 
 interface StoredCredential extends CredentialInfo {
@@ -49,8 +53,19 @@ export const ALREADY_CONNECTED = "already connected";
 // Refresh this long before the upstream says the access token expires.
 const REFRESH_MARGIN_MS = 60 * 1000;
 
-function info({ id, service, label, createdAt, needsReconnect }: StoredCredential): CredentialInfo {
-  return needsReconnect ? { id, service, label, createdAt, needsReconnect } : { id, service, label, createdAt };
+// How old `usedAt` gets before it is written again: a write per request would only cost.
+const USED_MARGIN_MS = 60 * 60 * 1000;
+
+function info({ id, service, label, createdAt, needsReconnect, account, usedAt }: StoredCredential): CredentialInfo {
+  return {
+    id,
+    service,
+    label,
+    createdAt,
+    ...(needsReconnect ? { needsReconnect } : {}),
+    ...(account !== undefined ? { account } : {}),
+    ...(usedAt !== undefined ? { usedAt } : {}),
+  };
 }
 
 // One vault per user. A Durable Object runs one request at a time, but another
@@ -100,7 +115,14 @@ export class UserVault extends DurableObject<Env> {
       values[name] = value;
     }
     const id = crypto.randomUUID();
-    const info: CredentialInfo = { id, service, label: config.display_name ?? service, createdAt: Date.now() };
+    const info: CredentialInfo = {
+      id,
+      service,
+      label: config.display_name ?? service,
+      createdAt: Date.now(),
+      // A mail account's user name is its address. Elsewhere the name may itself be a key.
+      ...(config.mail && values.username ? { account: values.username } : {}),
+    };
     const sealed = await encryptJson(await this.key(), values, this.aad(id));
     if (await this.alreadyConnected(service)) return { error: ALREADY_CONNECTED };
     await this.ctx.storage.put<StoredCredential>(`cred:${id}`, { ...info, sealed, target: upstreamTarget(upstream) });
@@ -119,7 +141,7 @@ export class UserVault extends DurableObject<Env> {
     if (replaceId) {
       const existing = await this.ctx.storage.get<StoredCredential>(`cred:${replaceId}`);
       if (!existing || existing.service !== service) return { error: "credential not found" };
-      record = { id: replaceId, service, label: existing.label, createdAt: existing.createdAt };
+      record = { id: replaceId, service, label: existing.label, createdAt: existing.createdAt, ...(existing.usedAt !== undefined ? { usedAt: existing.usedAt } : {}) };
     } else {
       record = { id: crypto.randomUUID(), service, label: config.display_name ?? service, createdAt: Date.now() };
     }
@@ -159,8 +181,24 @@ export class UserVault extends DurableObject<Env> {
     return this.ctx.storage.delete(`cred:${id}`);
   }
 
-  // Returns the headers to inject into an upstream request for `upstream`.
+  async setAccount(id: string, account: string): Promise<void> {
+    const stored = await this.ctx.storage.get<StoredCredential>(`cred:${id}`);
+    if (stored) await this.ctx.storage.put<StoredCredential>(`cred:${id}`, { ...stored, account });
+  }
+
+  // Returns the headers to inject into an upstream request for `upstream`, and notes the use.
   async headers(id: string, upstream: Upstream): Promise<HeadersResult> {
+    const result = await this.ownHeaders(id, upstream);
+    if ("headers" in result) {
+      const stored = await this.ctx.storage.get<StoredCredential>(`cred:${id}`);
+      const now = Date.now();
+      if (stored && now - (stored.usedAt ?? 0) > USED_MARGIN_MS) await this.ctx.storage.put<StoredCredential>(`cred:${id}`, { ...stored, usedAt: now });
+    }
+    return result;
+  }
+
+  // The same for the gateway's own question about the account, which is no use of the connection.
+  async ownHeaders(id: string, upstream: Upstream): Promise<HeadersResult> {
     const stored = await this.ctx.storage.get<StoredCredential>(`cred:${id}`);
     if (!stored || stored.service !== upstream.service) return { error: "missing" };
     if (stored.needsReconnect) return { error: "reconnect" };
