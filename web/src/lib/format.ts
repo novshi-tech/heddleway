@@ -18,3 +18,9 @@ export function dueDay(at: string): string {
   const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(at);
   return date ? `${Number(date[2])}/${Number(date[3])}` : day.format(new Date(at));
 }
+
+/** A day that may be in another year. */
+export function fullDay(iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  return at.getFullYear() === now.getFullYear() ? day.format(at) : `${at.getFullYear()}/${day.format(at)}`;
+}

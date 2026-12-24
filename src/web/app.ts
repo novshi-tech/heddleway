@@ -27,6 +27,11 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+/** Whether the deployment serves the app's files. One without `assets` in its configuration keeps the pages it has. */
+export function hasApp(env: Env): boolean {
+  return !!(env as { ASSETS?: Fetcher }).ASSETS;
+}
+
 export async function appPage(request: Request, env: Env): Promise<Response> {
   // A deployment whose config has no "assets" yet keeps working without the app.
   const assets = (env as { ASSETS?: Fetcher }).ASSETS;
@@ -104,6 +109,6 @@ export async function featureApi(request: Request, env: Env, name: string, path:
       return json({ error: "invalid" }, 400);
     }
   }
-  const result = await f.ui(user.sub, { method, path, body }, ctx);
+  const result = await f.ui(user.sub, { method, path, query: new URL(request.url).searchParams, body }, ctx);
   return result ? json(result.body, result.status) : json({ error: "not_found" }, 404);
 }

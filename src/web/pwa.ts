@@ -1,5 +1,6 @@
 import { organizationName } from "../config";
 import { features } from "../features";
+import { hasApp } from "./app";
 
 // The gateway's pages as an installable app (docs/adr/0010). Pages stay server-rendered; a service
 // worker shows the last copy of a feature's page at once and swaps in the fresh one when it arrives,
@@ -292,14 +293,16 @@ export function icon(size: string): Response {
   return new Response(bytes, { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
 }
 
-// Opens on the first feature page there is (the topic index's "now"), otherwise on the home page.
+// Opens on the app where the deployment has it, otherwise on the first feature page there is (the topic index's
+// "now"), otherwise on the home page. `id` keeps an installed copy the same app when the start changes.
 export function manifest(env: Env): Response {
   const first = features(env).find((f) => f.userPage);
   const body = {
     name: `Heddleway · ${organizationName(env)}`,
     short_name: "Heddleway",
     lang: "ja",
-    start_url: first ? `/features/${first.name}` : "/",
+    id: first ? `/features/${first.name}` : "/",
+    start_url: hasApp(env) ? "/" : first ? `/features/${first.name}` : "/",
     scope: "/",
     display: "standalone",
     background_color: "#e9edf0",

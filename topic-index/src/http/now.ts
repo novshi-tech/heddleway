@@ -4,7 +4,7 @@ import { KIND_LABEL } from './my-lists';
 
 // 本人の「今やること」の画面（0051）。純関数（入力 → HTML の断片）。
 // ゲートウェイの画面（/features/topic-index）の本文になり、ゲートウェイが自分の枠に入れて出す。
-// 参照だけで、操作（担当する・アテンションを外す・片付ける）は置かない。操作はエージェントに頼む
+// 参照だけで、操作（担当する・アテンションを解除・完了にする）は置かない。操作はエージェントに頼む
 
 /** 画面に出すリスト（本人がメンバーのものだけ） */
 export interface PageList {
@@ -150,7 +150,7 @@ export function sortNow(input: Pick<NowInput, 'lists' | 'threads'>) {
 type DueState = 'overdue' | 'today' | null;
 
 /** 期限が過ぎたか今日までか（タスクの期限か、送ったときに決めた返事の期限） */
-export function dueState(t: NowThread, now: string, timeZone: string): DueState {
+export function dueState(t: Pick<NowThread, 'replyExpectedBy' | 'overdue' | 'source'>, now: string, timeZone: string): DueState {
   if (t.replyExpectedBy) {
     if (t.overdue) return 'overdue';
     return dayOf(t.replyExpectedBy, timeZone) === dayOf(now, timeZone) ? 'today' : null;

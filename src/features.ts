@@ -40,7 +40,7 @@ export interface Feature {
   // The JSON the single-page app reads and writes under `/ui/api/features/<name>/<path>` (docs/adr/0017).
   // The gateway checks the session, and for a POST the origin and that the body is JSON; the feature decides
   // what the paths mean, acts as that user only, and returns null when there is no such path.
-  ui?(userId: string, request: { method: "GET" | "POST"; path: string; body: unknown }, ctx: ExecutionContext): Promise<{ status: number; body: unknown } | null>;
+  ui?(userId: string, request: { method: "GET" | "POST"; path: string; query: URLSearchParams; body: unknown }, ctx: ExecutionContext): Promise<{ status: number; body: unknown } | null>;
   // A view shown in the conversation of an MCP Apps host (docs/adr/0012): the gateway adds one MCP tool that
   // reads `path` under `/api/<name>` for the user (as api_get with the feature's identity credential) and links
   // the `ui://` resource holding `html`. The view reads and writes through api_get / api_request with that

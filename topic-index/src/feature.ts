@@ -512,8 +512,9 @@ export function createTopicIndex(config: TopicIndexConfig, authenticate: Gateway
 
     async ui(userId, request, ctx) {
       const service = build(config);
-      if (request.method === 'GET' && request.path === 'now') freshenLater(config, service, userId, ctx);
-      return handleUi({ service, pageList, conversationUrl: lineTalkUrl, agentLaunchUrl: config.agentLaunchUrl, now: systemClock.now() }, userId, request);
+      if (request.method === 'GET' && (request.path === 'now' || request.path === 'topics') && !request.query?.has('q')) freshenLater(config, service, userId, ctx);
+      const connections = async () => (await buildConnectors(config, service, (p) => ctx.waitUntil(p))?.connections.list(userId)) ?? [];
+      return handleUi({ service, pageList, conversationUrl: lineTalkUrl, agentLaunchUrl: config.agentLaunchUrl, now: systemClock.now(), sharedServices: config.sharedServices ?? [], connections }, userId, request);
     },
 
     async scheduled(ctx) {

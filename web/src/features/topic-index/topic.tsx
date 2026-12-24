@@ -18,13 +18,13 @@ function primaryOf(topic: Topic): Op | undefined {
 }
 
 /** A topic and what can be done with it. `onLeave`: an operation took it off the list. */
-export function TopicPane({ id, onBack, onLeave }: { id: string; onBack?: () => void; onLeave: (id: string) => void }) {
+export function TopicPane({ id, back: to, onLeave }: { id: string; back?: { label: string; onClick: () => void }; onLeave: (id: string) => void }) {
   const { data, error, refetch } = useQuery(topicQuery(id));
   const { patches, op } = useWrites();
-  const back = onBack && (
-    <button type="button" onClick={onBack} className="flex h-11 cursor-pointer items-center gap-1.5 px-3 text-primary">
+  const back = to && (
+    <button type="button" onClick={to.onClick} className="flex h-11 cursor-pointer items-center gap-1.5 px-3 text-primary">
       <ArrowLeft aria-hidden size={18} />
-      今やること
+      {to.label}
     </button>
   );
   if (!data) {
@@ -142,7 +142,7 @@ function Linked({ title, items }: { title: string; items: Topic["linked"] }) {
       <ul>
         {items.map((l) => (
           <li key={l.id} className="border-b">
-            <Link to="/now" search={(old) => ({ ...old, topic: l.id })} className="flex min-h-11 items-center gap-2 px-4 text-foreground no-underline hover:bg-surface md:min-h-[30px]">
+            <Link to="." search={(old) => ({ ...old, topic: l.id })} className="flex min-h-11 items-center gap-2 px-4 text-foreground no-underline hover:bg-surface md:min-h-[30px]">
               <span className="min-w-0 flex-1 truncate">{l.title}</span>
               <span className="flex-none text-xs text-muted">{[l.listName, l.dismissed && "完了"].filter(Boolean).join(" · ")}</span>
             </Link>

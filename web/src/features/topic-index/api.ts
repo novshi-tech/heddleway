@@ -1,5 +1,6 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, keptQuery } from "@/lib/api";
+import { keep, kept } from "@/lib/kept";
 
 // The topic index's API for its screens. The types match topic-index/src/http/ui.ts.
 
@@ -80,11 +81,98 @@ export interface Topic {
   entries: Entry[];
 }
 
+export type OpenSection = "triage" | "active" | "awaiting";
+
+export interface ListInfo {
+  id: string;
+  name: string;
+  kind: string | null;
+  kindName: string | null;
+  shared: boolean;
+  open: number;
+  members: { id: string; name: string }[];
+  sync: { status: "ok" | "setup" | "broken" | "disconnected"; reason: string | null; at: string | null } | null;
+}
+
+export interface Lists {
+  userId: string;
+  name: string;
+  lists: ListInfo[];
+  guides: { title: string; text: string; ask: string }[];
+}
+
+/** A row of リスト: anyone's topic. */
+export interface TeamRow {
+  id: string;
+  title: string;
+  listId: string;
+  at: string;
+  due: Due | null;
+  assignees: string[];
+  counterparts: string[];
+  dismissible: boolean;
+  claimable: boolean;
+  done: "here" | "source" | null;
+}
+
+export interface Topics {
+  at: string;
+  sections: Record<OpenSection, { total: number; rows: TeamRow[] }>;
+}
+
+export interface Done {
+  rows: TeamRow[];
+  /** Where the next page starts, and up to when this one looked. */
+  next: { before: string; at: string } | null;
+}
+
+/** Empty strings do not narrow. */
+export interface TopicFilter {
+  list: string;
+  q: string;
+  assignee: string;
+}
+
 const BASE = `/features/${FEATURE}`;
 
 export const nowQuery = queryOptions({ queryKey: [FEATURE, "now"], ...keptQuery("now", () => api<Now>(`${BASE}/now`)), staleTime: 30_000 });
 export const suggestionsQuery = queryOptions({ queryKey: [FEATURE, "suggestions"], queryFn: () => api<Suggestions>(`${BASE}/suggestions`), staleTime: 30_000 });
 export const topicQuery = (id: string) => queryOptions({ queryKey: [FEATURE, "topic", id], queryFn: () => api<Topic>(`${BASE}/threads/${encodeURIComponent(id)}`), staleTime: 30_000 });
+
+export const listsQuery = queryOptions({ queryKey: [FEATURE, "lists"], ...keptQuery("lists", () => api<Lists>(`${BASE}/lists`)), staleTime: 30_000 });
+
+export const PAGE = 100;
+
+/** The unfinished topics. The first page of the list looked at last is kept on this device. */
+export function topicsQuery(filter: TopicFilter, limit = PAGE) {
+  const { list } = filter;
+  const plain = filter.q === "" && filter.assignee === "" && limit === PAGE;
+  return queryOptions({
+    queryKey: [FEATURE, "topics", list, filter.q, filter.assignee, limit],
+    queryFn: async () => {
+      const data = await api<Topics>(`${BASE}/topics?${new URLSearchParams({ ...filter, limit: String(limit) })}`);
+      if (plain) keep("topics", { list, data });
+      return data;
+    },
+    initialData: () => {
+      const last = plain ? kept<{ list: string; data: Topics }>("topics") : undefined;
+      return last?.list === list ? last.data : undefined;
+    },
+    initialDataUpdatedAt: 0,
+    // While typing, the last answer stays; another list starts empty.
+    placeholderData: (old: Topics | undefined, query) => (query?.queryKey[2] === list ? old : undefined),
+    staleTime: 30_000,
+  });
+}
+
+export const doneQuery = (filter: TopicFilter) =>
+  infiniteQueryOptions({
+    queryKey: [FEATURE, "done", filter],
+    queryFn: ({ pageParam }) => api<Done>(`${BASE}/topics/done?${new URLSearchParams({ ...filter, before: pageParam })}`),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next?.before,
+    staleTime: 30_000,
+  });
 
 export const sendOp = (id: string, op: Op) => api(`${BASE}/threads/${encodeURIComponent(id)}`, { op });
 

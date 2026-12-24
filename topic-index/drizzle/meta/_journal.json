@@ -50,6 +50,13 @@
       "when": 1794999339896,
       "tag": "0006_query_scopes",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798105623523,
+      "tag": "0007_lists_done",
+      "breakpoints": true
     }
   ]
 }

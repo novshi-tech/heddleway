@@ -1,4 +1,4 @@
-import { applyMasterChanges, emptyProjections, indexKey, parseEvent, selectListScope, selectOverdueSet, selectThreadScope, selectWorkingSet, Seed, type ListScopeRequest, type ThreadScopeRequest, type WorkingSetRequest, type DomainEvent, type DraftEvent, type MasterChange, type ProjectionChanges, type Projections } from '../domain';
+import { applyMasterChanges, emptyProjections, indexKey, parseEvent, selectClosedScope, selectListScope, selectOpenCounts, selectOverdueSet, selectThreadScope, selectWorkingSet, Seed, type ClosedScopeRequest, type ListScopeRequest, type ThreadScopeRequest, type WorkingSetRequest, type DomainEvent, type DraftEvent, type MasterChange, type ProjectionChanges, type Projections } from '../domain';
 import { deepFreeze } from './freeze';
 import { ConcurrencyError, type EventStore, type MasterChangeRecord, type MasterStore, type ProjectionStore, type Repo } from './types';
 
@@ -57,6 +57,12 @@ export class MemoryProjectionStore implements ProjectionStore {
   }
   async listScope(req: ListScopeRequest) {
     return this.saved ? deepFreeze(structuredClone(selectListScope(this.saved, req))) : null;
+  }
+  async closedScope(req: ClosedScopeRequest) {
+    return this.saved ? deepFreeze(structuredClone(selectClosedScope(this.saved, req))) : null;
+  }
+  async openCounts(dataSourceIds: readonly string[]) {
+    return this.saved ? selectOpenCounts(this.saved, dataSourceIds) : {};
   }
   async overdueSet(before: string) {
     return this.saved ? deepFreeze(structuredClone(selectOverdueSet(this.saved, before))) : null;

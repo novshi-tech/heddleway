@@ -41,14 +41,14 @@ export const KIND_LABEL: Record<ListKind, string> = {
 /** 個人リストにできるもの（IdP ごと）と、エージェントへの頼み方 */
 const PERSONAL: Record<'entra' | 'google', { kind: ListKind; ask: string }[]> = {
   entra: [
-    { kind: 'outlook', ask: 'トピック索引に Outlook をつないで' },
-    { kind: 'todo', ask: 'トピック索引に To Do をつないで' },
-    { kind: 'teams-chat', ask: 'トピック索引に Teams のチャットをつないで' },
+    { kind: 'outlook', ask: 'トピック索引に Outlook を接続して' },
+    { kind: 'todo', ask: 'トピック索引に To Do を接続して' },
+    { kind: 'teams-chat', ask: 'トピック索引に Teams のチャットを接続して' },
   ],
   google: [
-    { kind: 'gmail', ask: 'トピック索引に Gmail をつないで' },
-    { kind: 'google-tasks', ask: 'トピック索引に Google Tasks をつないで' },
-    { kind: 'google-chat-dm', ask: 'トピック索引に Google Chat のチャットをつないで' },
+    { kind: 'gmail', ask: 'トピック索引に Gmail を接続して' },
+    { kind: 'google-tasks', ask: 'トピック索引に Google Tasks を接続して' },
+    { kind: 'google-chat-dm', ask: 'トピック索引に Google Chat のチャットを接続して' },
   ],
 };
 
@@ -58,36 +58,44 @@ const SHARED_GUIDE: { service: string; idp?: 'entra' | 'google'; title: string; 
     service: 'teams',
     idp: 'entra',
     title: 'Teams のチャネル',
-    text: 'チャネルのメンバーなら、ほかの人がつないだチャネルには自動で入ります(1 時間ごとに反映)。まだ誰もつないでいないチャネルは、エージェントに頼んでつなぎます。',
-    ask: 'トピック索引に Teams の〇〇チャネルをつないで',
+    text: 'チャネルのメンバーなら、他のユーザーが接続したチャネルに自動で参加します(1 時間ごとに反映)。未接続のチャネルは、エージェントに依頼して接続します。',
+    ask: 'トピック索引に Teams の〇〇チャネルを接続して',
   },
   {
     service: 'google-chat',
     idp: 'google',
     title: 'Google Chat のスペース',
-    text: 'スペースのメンバーなら、ほかの人がつないだスペースには自動で入ります(1 時間ごとに反映)。まだ誰もつないでいないスペースは、エージェントに頼んでつなぎます。',
-    ask: 'トピック索引に Google Chat の〇〇スペースをつないで',
+    text: 'スペースのメンバーなら、他のユーザーが接続したスペースに自動で参加します(1 時間ごとに反映)。未接続のスペースは、エージェントに依頼して接続します。',
+    ask: 'トピック索引に Google Chat の〇〇スペースを接続して',
   },
   {
     service: 'jira',
     title: 'Jira のプロジェクト',
-    text: 'ほかの人がつないだプロジェクトでも、自分の Jira をゲートウェイにつないでから、自分でつなぐとメンバーになります。',
-    ask: 'トピック索引に Jira の〇〇プロジェクトをつないで',
+    text: '自分の Jira をゲートウェイに接続してから、エージェントに依頼してプロジェクトを接続すると、メンバーになります。',
+    ask: 'トピック索引に Jira の〇〇プロジェクトを接続して',
   },
   {
     service: 'shared-mailbox',
     idp: 'entra',
     title: '共有メールボックス',
-    text: '箱を読める人(Exchange でフルアクセスのある人)が、それぞれ自分でつなぐとメンバーになります。',
+    text: 'メールボックスを閲覧できるユーザー(Exchange のフルアクセス権限があるユーザー)が、それぞれ接続するとメンバーになります。',
     ask: 'トピック索引に共有メールボックス 〇〇@… をつないで',
   },
   {
     service: 'line',
     title: 'LINE 公式アカウント',
-    text: '業務システムで公式アカウントのメッセージを読める人が、自分の業務システムの接続(API キー)をゲートウェイに登録してから、それぞれ自分でつなぐとメンバーになります。',
-    ask: 'トピック索引に LINE 公式アカウントをつないで',
+    text: '業務システムで公式アカウントのメッセージを閲覧できるユーザーが、業務システムの API キーをゲートウェイに登録してから、それぞれ接続するとメンバーになります。',
+    ask: 'トピック索引に LINE 公式アカウントを接続して',
   },
 ];
+
+/** リストの増やし方（まだない個人リストと、デプロイが許す共有リスト） */
+export function listGuides(input: { userId: string; personalKinds: (ListKind | null)[]; sharedServices: readonly string[] }): { title: string; text: string; ask: string }[] {
+  const idp = idpOf(input.userId);
+  const missing = idp ? PERSONAL[idp].filter((p) => !input.personalKinds.includes(p.kind)) : [];
+  const shared = SHARED_GUIDE.filter((g) => input.sharedServices.includes(g.service) && (!g.idp || !idp || g.idp === idp));
+  return [...missing.map((p) => ({ title: KIND_LABEL[p.kind], text: '', ask: p.ask })), ...shared.map(({ title, text, ask }) => ({ title, text, ask }))];
+}
 
 const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
@@ -180,10 +188,7 @@ export function renderMyLists(input: MyListsInput): string {
   const personal = input.lists.filter((l) => !l.shared);
   const shared = input.lists.filter((l) => l.shared);
 
-  const idp = idpOf(input.userId);
-  const have = new Set(personal.map((l) => kindOf(l, byDs.get(l.dataSource.id))));
-  const missing = idp ? PERSONAL[idp].filter((p) => !have.has(p.kind)) : [];
-  const guides = SHARED_GUIDE.filter((g) => input.sharedServices.includes(g.service) && (!g.idp || !idp || g.idp === idp));
+  const guides = listGuides({ userId: input.userId, personalKinds: personal.map((l) => kindOf(l, byDs.get(l.dataSource.id))), sharedServices: input.sharedServices });
 
   const section = (title: string, lists: (ListView & { shared: boolean })[], empty: string) =>
     `<h2>${esc(title)}</h2>\n${lists.length > 0 ? `<ul class="list">${lists.map(rowOf).join('\n')}</ul>` : `<p class="empty">${esc(empty)}</p>`}`;
@@ -195,11 +200,8 @@ export function renderMyLists(input: MyListsInput): string {
       : '<p class="notice" role="status">呼び方がまだ決まっていません。エージェントに「トピック索引での私の呼び方を〇〇にして」と頼んでください。</p>',
     section('個人のリスト', personal, 'まだありません。下の「リストを増やすには」から始めてください。'),
     section('共有のリスト', shared, 'まだどの共有リストのメンバーにもなっていません。'),
-    missing.length + guides.length > 0
-      ? `<h2>リストを増やすには</h2>\n<ul class="list">${[
-          ...missing.map((p) => hintRow(KIND_LABEL[p.kind], '', p.ask)),
-          ...guides.map((g) => hintRow(g.title, g.text, g.ask)),
-        ].join('\n')}</ul>`
+    guides.length > 0
+      ? `<h2>リストを増やすには</h2>\n<ul class="list">${guides.map((g) => hintRow(g.title, g.text, g.ask)).join('\n')}</ul>`
       : '',
   ]
     .filter(Boolean)

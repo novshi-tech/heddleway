@@ -64,9 +64,15 @@ export function replyDue(t: Thread): string | null {
   return t.replyExpectedBy ?? null;
 }
 
+/** 完了した時刻（未完了でなくなったとき。片付けとソースの完了の早いほう）。未完了なら null（0059 の決定 5） */
+export function closedAt(t: Thread): string | null {
+  const at = [t.dismissed ? t.dismissedAt : null, t.closedAtSource ? t.closedAtSourceAt : null].filter((x): x is string => !!x).sort()[0];
+  return at ?? (t.dismissed || t.closedAtSource ? t.updatedAt : null);
+}
+
 /** スレッドの行に持つ列（0046 の決定 2） */
-export function threadColumns(t: Thread): { sourceKey: string | null; lastSignalAt: string | null; namedPending: boolean; replyDue: string | null; isOpen: boolean } {
-  return { sourceKey: t.sourceKey ?? null, lastSignalAt: lastSignalAt(t), namedPending: hasPendingNaming(t), replyDue: replyDue(t), isOpen: !t.dismissed && !t.closedAtSource };
+export function threadColumns(t: Thread): { sourceKey: string | null; lastSignalAt: string | null; namedPending: boolean; replyDue: string | null; isOpen: boolean; closedAt: string | null } {
+  return { sourceKey: t.sourceKey ?? null, lastSignalAt: lastSignalAt(t), namedPending: hasPendingNaming(t), replyDue: replyDue(t), isOpen: !t.dismissed && !t.closedAtSource, closedAt: closedAt(t) };
 }
 
 /** 期限の見回りの作業範囲の意味: 返事期待の期限が before より前のスレッドとそのシグナル（畳んで保存し直すとき、キーの行をシグナルから作る）。D1 は reply_due の索引で引く */
