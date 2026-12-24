@@ -1,14 +1,14 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Message } from "@/components/message";
+import { type Ask, ResultLine, useOperations } from "@/components/operations";
 import { Empty, Facts, Panel, RowButton, Table } from "@/components/panel";
 import { ScreenHeader } from "@/components/screen-header";
 import { Button } from "@/components/ui/button";
-import { Confirm, type Question } from "@/components/ui/confirm";
 import { Dialog, DialogActions, DialogBody, DialogBox, DialogTop } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/field";
+import { ErrorText, Input } from "@/components/ui/field";
 import { fullDay, fullWhen, shortWhen } from "@/lib/format";
 import { useAction } from "@/lib/use-action";
 import { AddConnection } from "./add-connection";
@@ -63,32 +63,28 @@ function resultOf(search: ConnectionsSearch, data: Connections): Result | null {
 export function ConnectionsScreen({ search }: { search: ConnectionsSearch }) {
   const { data, error } = useQuery(connectionsQuery);
   const apps = useQuery(appsQuery);
-  const client = useQueryClient();
   const navigate = useNavigate();
   const [text, setText] = useState("");
   const [detail, setDetail] = useState<string | null>(null);
   const [feature, setFeature] = useState<Feature | null>(null);
-  const [question, setQuestion] = useState<Question | null>(null);
-  const [said, setSaid] = useState("");
+  // The menu's data also says which features are on.
+  const operations = useOperations([SETTINGS, "me"]);
   if (!data) {
     if (error) throw error;
     return <Message>読み込んでいます…</Message>;
   }
 
   const go = (next: ConnectionsSearch) => void navigate({ to: "/connections", search: next, replace: true });
-  /** After a change: what it did, in place of what an earlier one did, and the new state. */
   const changed = (what: string) => {
-    setSaid(what);
     go({});
-    // The menu's data also says which features are on.
-    return Promise.all([SETTINGS, "me"].map((key) => client.invalidateQueries({ queryKey: [key] })));
+    return operations.changed(what);
   };
-  const ask = (q: Omit<Question, "run">, work: () => Promise<unknown>, what: string) => {
+  const ask: Ask = (question, work, done) => {
     setDetail(null);
     setFeature(null);
-    setQuestion({ ...q, run: async () => void (await work(), await changed(what)) });
+    operations.ask(question, work, done);
   };
-  const result = said ? { text: said, failed: false } : resultOf(search, data);
+  const result = operations.said ? { text: operations.said, failed: false } : resultOf(search, data);
   const matches = (...names: string[]) => names.some((n) => n.toLowerCase().includes(text.trim().toLowerCase()));
   const rows: Row[] = [
     ...data.connections.filter((c) => matches(c.name, c.service, c.account)).map((c) => ({ ...c, key: c.id })),
@@ -102,17 +98,13 @@ export function ConnectionsScreen({ search }: { search: ConnectionsSearch }) {
         <Input type="search" aria-label="サービスを検索" placeholder="サービスを検索" value={text} onChange={(e) => setText(e.target.value)} className="flex-1 md:w-56 md:flex-none" />
       </ScreenHeader>
       {result && (
-        <p role={result.failed ? "alert" : "status"} className={`flex flex-none items-center gap-3 border-b bg-surface px-3 py-1.5 ${result.failed ? "text-danger" : ""}`}>
-          <span className="min-w-0 flex-1">{result.text}</span>
-          <Button
-            onClick={() => {
-              setSaid("");
-              go({});
-            }}
-          >
-            閉じる
-          </Button>
-        </p>
+        <ResultLine
+          {...result}
+          onClose={() => {
+            operations.clear();
+            go({});
+          }}
+        />
       )}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="grid items-start gap-x-6 gap-y-5 p-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -194,7 +186,7 @@ export function ConnectionsScreen({ search }: { search: ConnectionsSearch }) {
           />
         )}
       </Dialog>
-      <Confirm question={question} onClose={() => setQuestion(null)} />
+      {operations.confirm}
     </div>
   );
 }
@@ -245,11 +237,7 @@ function Services({ rows, onDetail }: { rows: Row[]; onDetail: (id: string) => v
           return c ? [accountOf(c), c.usedAt && `最終利用 ${lastUsed(c.usedAt)}`].filter(Boolean).join(" · ") : "サインイン中のアカウント";
         }}
       />
-      {error && (
-        <p role="alert" className="mt-1.5 text-danger">
-          {error}
-        </p>
-      )}
+      <ErrorText>{error}</ErrorText>
     </>
   );
 }
@@ -271,11 +259,7 @@ function Detail({ connection: c, onDelete }: { connection: Connection; onDelete:
         />
         {c.extra && <p className="mt-3">同じサービスの接続が複数あります。使用しない接続を削除してください。</p>}
         <p className="mt-3 text-muted">{c.signIn ? "再接続すると、別のアカウントへの変更や、権限の更新ができます。" : "API キーを変更するには、接続を削除してから追加します。"}</p>
-        {error && (
-          <p role="alert" className="mt-2 text-danger">
-            {error}
-          </p>
-        )}
+        <ErrorText>{error}</ErrorText>
         <DialogActions>
           <Button variant="danger" disabled={busy} onClick={onDelete}>
             削除

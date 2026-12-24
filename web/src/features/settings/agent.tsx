@@ -3,6 +3,7 @@ import { CopyText } from "@/components/copy-text";
 import { Empty, Panel } from "@/components/panel";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { InfoDialog } from "@/components/ui/dialog";
+import { ErrorText } from "@/components/ui/field";
 import { useAction } from "@/lib/use-action";
 import { type Agent, agentQuery, SETTINGS, saveBuiltinSkills } from "./api";
 
@@ -74,11 +75,7 @@ function Plugins({ agent }: { agent: Agent }) {
           <Button disabled={busy} onClick={() => run(async () => void (await saveBuiltinSkills(!builtin), await client.invalidateQueries({ queryKey: [SETTINGS, "agent"] })))}>
             {builtin ? "無効化" : "有効化"}
           </Button>
-          {error && (
-            <p role="alert" className="mt-2 text-danger">
-              {error}
-            </p>
-          )}
+          <ErrorText>{error}</ErrorText>
         </div>
       )}
       {agent.plugins.length === 0 ? (

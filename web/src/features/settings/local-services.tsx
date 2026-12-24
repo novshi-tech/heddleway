@@ -1,14 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import type { Ask } from "@/components/operations";
 import { Empty, Facts, Panel, RowButton, Table } from "@/components/panel";
 import { Button, buttonVariants } from "@/components/ui/button";
-import type { Question } from "@/components/ui/confirm";
 import { Dialog, DialogActions, DialogBody, DialogBox, DialogTop } from "@/components/ui/dialog";
+import { ErrorText } from "@/components/ui/field";
 import { fullDay, fullWhen } from "@/lib/format";
 import { useAction } from "@/lib/use-action";
 import { deleteLocalService, type LocalService, type LocalServices, localServicesQuery, saveCallback } from "./api";
-
-export type Ask = (question: Omit<Question, "run">, work: () => Promise<unknown>, done: string) => void;
 
 /** The user's own services that reach the gateway over a tunnel (docs/adr/0003). */
 export function LocalServicesPanel({ ask, onChanged }: { ask: Ask; onChanged: (what: string) => Promise<unknown> }) {
@@ -103,11 +102,7 @@ function Settings({ service: s, callable, onSaved, onDelete }: { service: LocalS
         ) : (
           <p className="mt-4 text-muted">接続サービスの呼び出しは、管理者が停止しています。</p>
         )}
-        {error && (
-          <p role="alert" className="mt-2 text-danger">
-            {error}
-          </p>
-        )}
+        <ErrorText>{error}</ErrorText>
         <DialogActions>
           <Button variant="danger" disabled={busy} onClick={onDelete}>
             削除

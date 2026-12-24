@@ -2,6 +2,7 @@ import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogActions, DialogBox } from "@/components/ui/dialog";
+import { ErrorText } from "@/components/ui/field";
 import { useAction } from "@/lib/use-action";
 
 export interface Question {
@@ -29,11 +30,7 @@ export function Confirm({ question, onClose }: { question: Question | null; onCl
         <DialogBox className="w-[min(420px,calc(100vw-24px))] overflow-y-auto p-4">
           <AlertDialog.Title className="font-bold">{shown.title}</AlertDialog.Title>
           <AlertDialog.Description className="mt-2">{shown.text}</AlertDialog.Description>
-          {error && (
-            <p role="alert" className="mt-2 text-danger">
-              {error}
-            </p>
-          )}
+          <ErrorText>{error}</ErrorText>
           <DialogActions>
             <Button disabled={busy} onClick={close}>
               キャンセル

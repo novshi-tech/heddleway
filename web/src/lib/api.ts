@@ -35,8 +35,9 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { accept: "application/json" };
   if (user) headers["x-user"] = encodeURIComponent(user);
   if (body !== undefined) headers["content-type"] = "application/json";
-  // keepalive: a write goes out even while the page is closing.
-  const response = await fetch(`/ui/api${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body), keepalive: true });
+  const text = JSON.stringify(body);
+  // keepalive: a write goes out even while the page is closing. Browsers refuse it for a body over 64 KB (an uploaded file).
+  const response = await fetch(`/ui/api${path}`, body === undefined ? { headers } : { method: "POST", headers, body: text, keepalive: text.length < 16_000 });
   if (response.status === 401) throw new SignedOut("signed out");
   const refusal = response.status >= 400 && response.status < 500 ? ((await response.json().catch(() => null)) as { error?: string; message?: string } | null) : null;
   if (response.status === 409 && refusal?.error === "user_changed") {

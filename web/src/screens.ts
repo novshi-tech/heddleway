@@ -1,28 +1,28 @@
 import { Blocks, Inbox, KeyRound, List, type LucideIcon, Package, Plug, Server, Sparkles } from "lucide-react";
 import type { Me } from "./lib/api";
 
-// Every screen of the app, in menu order (docs/adr/0017, decision 5). `current` is the
-// server-rendered page that does the job until the screen is built, and null once it is.
+// Every screen of the app, in menu order (docs/adr/0017, decision 5).
+
+export type AdminPath = "/admin/services" | "/admin/apps" | "/admin/local-services" | "/admin/plugins";
 
 export interface Screen {
-  path: "/now" | "/suggestions" | "/lists" | "/connections" | "/admin/services" | "/admin/apps" | "/admin/local-services" | "/admin/plugins";
+  path: "/now" | "/suggestions" | "/lists" | "/connections" | AdminPath;
   label: string;
   icon: LucideIcon;
   section: "業務" | "設定" | "管理";
-  current: string | null;
 }
 
 const TOPIC_INDEX = "topic-index";
 
 export const SCREENS: Screen[] = [
-  { path: "/now", label: "今やること", icon: Inbox, section: "業務", current: null },
-  { path: "/suggestions", label: "提案", icon: Sparkles, section: "業務", current: null },
-  { path: "/lists", label: "リスト", icon: List, section: "業務", current: null },
-  { path: "/connections", label: "接続・連携", icon: Plug, section: "設定", current: null },
-  { path: "/admin/services", label: "サービス管理", icon: Blocks, section: "管理", current: "/admin/services" },
-  { path: "/admin/apps", label: "アプリ管理", icon: KeyRound, section: "管理", current: "/admin/apps" },
-  { path: "/admin/local-services", label: "ローカルサービス管理", icon: Server, section: "管理", current: "/admin/local-services" },
-  { path: "/admin/plugins", label: "プラグイン管理", icon: Package, section: "管理", current: "/admin/plugins" },
+  { path: "/now", label: "今やること", icon: Inbox, section: "業務" },
+  { path: "/suggestions", label: "提案", icon: Sparkles, section: "業務" },
+  { path: "/lists", label: "リスト", icon: List, section: "業務" },
+  { path: "/connections", label: "接続・連携", icon: Plug, section: "設定" },
+  { path: "/admin/services", label: "サービス管理", icon: Blocks, section: "管理" },
+  { path: "/admin/apps", label: "アプリ管理", icon: KeyRound, section: "管理" },
+  { path: "/admin/local-services", label: "ローカルサービス管理", icon: Server, section: "管理" },
+  { path: "/admin/plugins", label: "プラグイン管理", icon: Package, section: "管理" },
 ];
 
 /** What the menu offers this user. The Worker checks every request by itself; this only keeps the menu tidy. */

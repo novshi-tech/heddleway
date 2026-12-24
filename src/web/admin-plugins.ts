@@ -1,6 +1,6 @@
 import { builtinNames, listPlugins, MAX_PLUGIN_BYTES, readManifest, type Plugin } from "../plugins";
 import { registryFor } from "../registry";
-import { admin, audit } from "./admin";
+import { admin, audit, type Problem } from "./admin";
 import { masthead } from "./connections";
 import { html, type Html } from "./html";
 import { page } from "./layout";
@@ -51,22 +51,33 @@ export async function listPluginsPage(request: Request, env: Env): Promise<Respo
   return listing(env, user, done !== null && html`<p class="notice" role="status">「${done}」を${url.searchParams.has("saved") ? "追加" : "削除"}しました。</p>`);
 }
 
+/** Checks and stores a plugin's zip; the same name again replaces it. */
+export async function storePlugin(env: Env, user: Session, zip: ArrayBuffer): Promise<Problem | { name: string }> {
+  if (zip.byteLength === 0) return { problem: "zip ファイルを選択してください。", status: 400 };
+  if (zip.byteLength > MAX_PLUGIN_BYTES) return { problem: "zip ファイルのサイズが上限(2 MB)を超えています。", status: 400 };
+  const manifest = await readManifest(new Uint8Array(zip));
+  if (typeof manifest === "string") return { problem: manifest, status: 400 };
+  if (builtinNames().has(manifest.name)) return { problem: `「${manifest.name}」は組み込みのプラグインと同じ名前です。`, status: 400 };
+  await registryFor(env).putPlugin({ ...manifest, size: zip.byteLength, updatedBy: user.sub }, zip);
+  audit(user, "upload_plugin", manifest.name, [manifest.version]);
+  return { name: manifest.name };
+}
+
+/** false when there is no such plugin. */
+export async function removePlugin(env: Env, user: Session, name: string): Promise<boolean> {
+  if (!(await registryFor(env).removePlugin(name))) return false;
+  audit(user, "delete_plugin", name);
+  return true;
+}
+
 export async function uploadPlugin(request: Request, env: Env): Promise<Response> {
   if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
   const user = await admin(request, env);
   if (user instanceof Response) return user;
   const file = (await request.formData()).get("zip");
-  if (!(file instanceof File) || file.size === 0) return listing(env, user, false, "zip を選んでください。", 400);
-  if (file.size > MAX_PLUGIN_BYTES) return listing(env, user, false, "zip が大きすぎます(2 MB まで)。", 400);
-  const zip = await file.arrayBuffer();
-  const manifest = await readManifest(new Uint8Array(zip));
-  if (typeof manifest === "string") return listing(env, user, false, manifest, 400);
-  if (builtinNames().has(manifest.name)) {
-    return listing(env, user, false, `「${manifest.name}」は組み込みのプラグインと同じ名前です。`, 400);
-  }
-  await registryFor(env).putPlugin({ ...manifest, size: zip.byteLength, updatedBy: user.sub }, zip);
-  audit(user, "upload_plugin", manifest.name, [manifest.version]);
-  return redirect(`/admin/plugins?saved=${encodeURIComponent(manifest.name)}`);
+  const stored = await storePlugin(env, user, file instanceof File ? await file.arrayBuffer() : new ArrayBuffer(0));
+  if ("problem" in stored) return listing(env, user, false, stored.problem, stored.status);
+  return redirect(`/admin/plugins?saved=${encodeURIComponent(stored.name)}`);
 }
 
 export async function confirmDeletePlugin(request: Request, env: Env, name: string): Promise<Response> {
@@ -90,7 +101,6 @@ export async function deletePlugin(request: Request, env: Env, name: string): Pr
   if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
   const user = await admin(request, env);
   if (user instanceof Response) return user;
-  if (!(await registryFor(env).removePlugin(name))) return new Response("not found", { status: 404 });
-  audit(user, "delete_plugin", name);
+  if (!(await removePlugin(env, user, name))) return new Response("not found", { status: 404 });
   return redirect(`/admin/plugins?deleted=${encodeURIComponent(name)}`);
 }

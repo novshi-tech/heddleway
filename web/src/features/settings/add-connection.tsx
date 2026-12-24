@@ -2,7 +2,7 @@ import { Check as CheckIcon, ChevronRight } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogActions, DialogBody, DialogBox, DialogTop } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/field";
+import { ErrorText, Field, Input } from "@/components/ui/field";
 import { useAction } from "@/lib/use-action";
 import { addConnection, type Available, type Connections, signInTo } from "./api";
 
@@ -87,16 +87,11 @@ function Form({ service: s, connected, onBack, onAdded }: { service: Available; 
     <form onSubmit={submit}>
       <p>{s.signIn ? `${s.name} のサインイン画面に移動します。許可すると、この画面に戻ります。` : `${s.name} で発行した認証情報を入力してください。暗号化して保存し、エージェントには開示しません。`}</p>
       {s.fields.map((f) => (
-        <label key={f.name} className="mt-3 block">
-          <span className="mb-1 block text-xs font-bold">{f.label}</span>
+        <Field key={f.name} label={f.label}>
           <Input name={f.name} type={f.secret ? "password" : "text"} required autoComplete="off" autoCapitalize="none" spellCheck={false} className="w-full" />
-        </label>
+        </Field>
       ))}
-      {error && (
-        <p role="alert" className="mt-2 text-danger">
-          {error}
-        </p>
-      )}
+      <ErrorText>{error}</ErrorText>
       <DialogActions>
         <Button disabled={busy} onClick={onBack}>
           戻る

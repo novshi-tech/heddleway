@@ -94,12 +94,12 @@ describe("admin screens", () => {
   });
 
   it("refuses built-in names, bad definitions, duplicates and cross-site posts", async () => {
-    expect(await (await post("/admin/services", headerService("gmail"))).text()).toContain("組み込みの接続先と同じ名前");
+    expect(await (await post("/admin/services", headerService("gmail"))).text()).toContain("組み込みのサービスと同じ識別子");
     expect(await (await post("/admin/services", headerService(unique("plain"), "http://api.example"))).text()).toContain("must be https");
     expect(await (await post("/admin/services", { ...headerService(unique("none")), h_name_0: "" })).text()).toContain("ヘッダーを 1 つ以上");
     const name = unique("dup");
     expect((await post("/admin/services", headerService(name))).status).toBe(303);
-    expect(await (await post("/admin/services", headerService(name))).text()).toContain("すでに管理画面に登録");
+    expect(await (await post("/admin/services", headerService(name))).text()).toContain("登録済みです");
     expect((await post("/admin/services", headerService(unique("csrf")), ADMIN, "https://evil.example")).status).toBe(403);
   });
 
@@ -153,7 +153,7 @@ describe("admin screens", () => {
       client_id: "cid",
       client_secret: "",
     };
-    expect(await (await post("/admin/services", fields)).text()).toContain("クライアントシークレットを入れてください");
+    expect(await (await post("/admin/services", fields)).text()).toContain("クライアントシークレットを入力してください");
     expect((await post("/admin/services", { ...fields, client_secret: "s1" })).status).toBe(303);
 
     expect((await post(`/admin/services/${name}`, { ...fields, scope: "read write" })).status).toBe(303);
@@ -170,7 +170,7 @@ describe("admin screens", () => {
     expect((await upstream(name)).config.auth).toMatchObject({ client_auth: "basic" });
     expect(await (await get(`/admin/services/${name}`)).text()).toMatch(/name="client_auth_basic" checked/);
 
-    expect(await (await post(`/admin/services/${name}`, { ...fields, client_id: "cid-2" })).text()).toContain("クライアントシークレットを入れてください");
+    expect(await (await post(`/admin/services/${name}`, { ...fields, client_id: "cid-2" })).text()).toContain("クライアントシークレットを入力してください");
     expect(await (await get("/admin/services/new")).text()).toContain(`<code>${BASE}/connect/callback</code>`);
     expect(await (await get("/connections/new", "user-3")).text()).toContain(`href="/connections/new/${name}"`);
   });
@@ -190,7 +190,7 @@ describe("admin screens", () => {
       client_id: "other",
       client_secret: "other-secret",
     };
-    expect(await (await post("/admin/services", fields)).text()).toContain("クライアントシークレットを入れてください");
+    expect(await (await post("/admin/services", fields)).text()).toContain("クライアントシークレットを入力してください");
     expect((await post("/admin/services", { ...fields, cc_client_secret: "topic-index-app-secret" })).status).toBe(303);
     forgetRegistry();
     expect((await upstream(name)).client).toEqual({ id: "topic-index-app-client", secret: "topic-index-app-secret" });
@@ -246,7 +246,7 @@ describe("OAuth clients of built-in and SERVICES services", () => {
 
   it("offers the services once an admin sets the client, keeps the secret, and removes it again", async () => {
     expect(await (await get("/connections/new", "user-c1")).text()).not.toContain(`href="/connections/new/shared-a"`);
-    expect(await (await post("/admin/clients/shared-oauth", { client_id: "cid", client_secret: "" })).text()).toContain("クライアントシークレットを入れてください");
+    expect(await (await post("/admin/clients/shared-oauth", { client_id: "cid", client_secret: "" })).text()).toContain("クライアントシークレットを入力してください");
     expect((await post("/admin/clients/shared-oauth", { client_id: "cid", client_secret: "s1" }, ADMIN, "https://evil.example")).status).toBe(403);
 
     expect((await post("/admin/clients/shared-oauth", { client_id: "cid", client_secret: "s1" })).status).toBe(303);
@@ -263,7 +263,7 @@ describe("OAuth clients of built-in and SERVICES services", () => {
     expect((await post("/admin/clients/shared-oauth", { client_id: "cid", client_secret: "" })).status).toBe(303);
     forgetRegistry();
     expect((await getDirectory(env)).client("shared-a")).toEqual({ id: "cid", secret: "s1" });
-    expect(await (await post("/admin/clients/shared-oauth", { client_id: "cid-2", client_secret: "" })).text()).toContain("クライアントシークレットを入れてください");
+    expect(await (await post("/admin/clients/shared-oauth", { client_id: "cid-2", client_secret: "" })).text()).toContain("クライアントシークレットを入力してください");
     const form = await (await get("/admin/clients/shared-oauth")).text();
     expect(form).toContain(`value="cid"`);
     expect(form).not.toContain("s1");

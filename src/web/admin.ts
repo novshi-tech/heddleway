@@ -234,14 +234,20 @@ function configOf(form: ServiceForm): ServiceConfig | string {
   return "認証方式を選んでください。";
 }
 
+/** Why something an admin asked for was not done, for the admin. */
+export interface Problem {
+  problem: string;
+  status: number;
+}
+
 // Checks a definition the same way SERVICES is checked, plus what only admins may not do.
 function check(directory: Directory, name: string, config: ServiceConfig, creating: boolean): string | null {
-  if (directory.sources[name] === "catalog") return `「${name}」は組み込みの接続先と同じ名前です。別の名前にしてください。`;
-  if (creating && Object.hasOwn(directory.registry.services, name)) return `「${name}」はすでに管理画面に登録されています。`;
+  if (directory.sources[name] === "catalog") return `「${name}」は組み込みのサービスと同じ識別子です。別の識別子を指定してください。`;
+  if (creating && Object.hasOwn(directory.registry.services, name)) return `「${name}」は登録済みです。`;
   try {
     parseServices({ [name]: config });
   } catch (error) {
-    return `定義を確かめてください: ${(error as Error).message}`;
+    return `定義を保存できませんでした: ${(error as Error).message}`;
   }
   return null;
 }
@@ -327,32 +333,23 @@ export async function editService(request: Request, env: Env, name: string): Pro
   return serviceForm(env, user, formOf(name, entry.config, directory.registry.clients[name]), false);
 }
 
-export async function saveService(request: Request, env: Env, existing?: string): Promise<Response> {
-  if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
-  const user = await admin(request, env);
-  if (user instanceof Response) return user;
-  const form = readForm(await request.formData());
-  const creating = existing === undefined;
-  const name = creating ? form.name : existing;
-  form.name = name;
+/** Stores what an admin entered: a new service, or a new definition of one they registered before. */
+export async function storeService(env: Env, user: Session, name: string, creating: boolean, config: ServiceConfig, entered: OAuthClient): Promise<Problem | null> {
   forgetRegistry();
   const directory = await getDirectory(env);
   const previous = Object.hasOwn(directory.registry.services, name) ? directory.registry.services[name] : null;
-  if (!creating && !previous) return new Response("not found", { status: 404 });
-
-  const config = configOf(form);
-  if (typeof config === "string") return serviceForm(env, user, form, creating, config, 400);
+  if (!creating && !previous) return { problem: "サービスが見つかりません。", status: 404 };
   const problem = check(directory, name, config, creating);
-  if (problem) return serviceForm(env, user, form, creating, problem, 400);
+  if (problem) return { problem, status: 400 };
 
   // undefined keeps the stored client; null drops it when the service is no longer OAuth.
   let client: OAuthClient | null | undefined = null;
   if (config.auth.type === "oauth2" || config.auth.type === "client_credentials") {
     const stored = directory.registry.clients[name];
-    if (!form.client_id) return serviceForm(env, user, form, creating, "クライアント ID を入れてください。", 400);
-    if (form.client_secret) client = { id: form.client_id, secret: form.client_secret };
-    else if (stored && stored.id === form.client_id) client = undefined;
-    else return serviceForm(env, user, form, creating, "クライアントシークレットを入れてください。", 400);
+    if (!entered.id) return { problem: "クライアント ID を入力してください。", status: 400 };
+    if (entered.secret) client = entered;
+    else if (stored && stored.id === entered.id) client = undefined;
+    else return { problem: "クライアントシークレットを入力してください。", status: 400 };
   }
 
   await registryFor(env).put(name, config, client, user.sub);
@@ -363,6 +360,22 @@ export async function saveService(request: Request, env: Env, existing?: string)
       )
     : Object.keys(config);
   audit(user, creating ? "create" : "update", name, client ? [...changed, "client"] : changed);
+  return null;
+}
+
+export async function saveService(request: Request, env: Env, existing?: string): Promise<Response> {
+  if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
+  const user = await admin(request, env);
+  if (user instanceof Response) return user;
+  const form = readForm(await request.formData());
+  const creating = existing === undefined;
+  const name = creating ? form.name : existing;
+  form.name = name;
+  const config = configOf(form);
+  if (typeof config === "string") return serviceForm(env, user, form, creating, config, 400);
+  const failed = await storeService(env, user, name, creating, config, { id: form.client_id, secret: form.client_secret });
+  if (failed?.status === 404) return new Response("not found", { status: 404 });
+  if (failed) return serviceForm(env, user, form, creating, failed.problem, failed.status);
   return redirect(`/admin/services?saved=${encodeURIComponent(name)}`);
 }
 
@@ -387,13 +400,18 @@ export async function confirmDeleteService(request: Request, env: Env, name: str
   );
 }
 
+/** false when there is no such service. */
+export async function removeRegistered(env: Env, user: Session, name: string): Promise<boolean> {
+  if (!(await registryFor(env).remove(name))) return false;
+  forgetRegistry();
+  audit(user, "delete", name);
+  return true;
+}
+
 export async function deleteService(request: Request, env: Env, name: string): Promise<Response> {
   if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
   const user = await admin(request, env);
   if (user instanceof Response) return user;
-  if (!(await registryFor(env).remove(name))) return new Response("not found", { status: 404 });
-  forgetRegistry();
-  audit(user, "delete", name);
+  if (!(await removeRegistered(env, user, name))) return new Response("not found", { status: 404 });
   return redirect(`/admin/services?deleted=${encodeURIComponent(name)}`);
 }
-

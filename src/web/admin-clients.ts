@@ -1,7 +1,8 @@
 import { publicUrl } from "../config";
 import { registryFor } from "../registry";
+import type { OAuthClient } from "../upstream-oauth";
 import { forgetRegistry, getDirectory, type Directory } from "../services";
-import { admin, audit } from "./admin";
+import { admin, audit, type Problem } from "./admin";
 import { CONNECT_CALLBACK_PATH, masthead } from "./connections";
 import { html, type Html } from "./html";
 import { page } from "./layout";
@@ -14,9 +15,9 @@ export function secretName(client: string): string {
   return `OAUTH_${client.toUpperCase().replace(/-/g, "_")}_CLIENT_*`;
 }
 
-type ClientState = "secret" | "admin" | "unset";
+export type ClientState = "secret" | "admin" | "unset";
 
-function stateOf(directory: Directory, services: string[]): ClientState {
+export function stateOf(directory: Directory, services: string[]): ClientState {
   return directory.clientSource(services[0]) ?? "unset";
 }
 
@@ -90,24 +91,38 @@ export async function editClient(request: Request, env: Env, name: string): Prom
   return clientForm(env, user, name, found.directory, found.services);
 }
 
+/** The client of built-in and SERVICES services named `name`. An empty secret keeps the stored one. */
+export async function storeClient(env: Env, user: Session, name: string, entered: OAuthClient): Promise<Problem | null> {
+  forgetRegistry();
+  const found = await lookup(env, name);
+  if (!found) return { problem: "OAuth クライアントが見つかりません。", status: 404 };
+  const { directory, services } = found;
+  if (stateOf(directory, services) === "secret") return { problem: "デプロイのシークレットを使用しているため、変更できません。", status: 409 };
+  const stored = Object.hasOwn(directory.registry.sharedClients, name) ? directory.registry.sharedClients[name] : undefined;
+  if (!entered.id) return { problem: "クライアント ID を入力してください。", status: 400 };
+  if (!entered.secret && stored?.id !== entered.id) return { problem: "クライアントシークレットを入力してください。", status: 400 };
+  await registryFor(env).putSharedClient(name, { id: entered.id, secret: entered.secret || stored!.secret });
+  forgetRegistry();
+  audit(user, stored ? "update-client" : "create-client", name, entered.secret ? ["id", "secret"] : ["id"]);
+  return null;
+}
+
+/** false when there is no such client. */
+export async function removeClient(env: Env, user: Session, name: string): Promise<boolean> {
+  if (!(await lookup(env, name)) || !(await registryFor(env).putSharedClient(name, null))) return false;
+  forgetRegistry();
+  audit(user, "delete-client", name);
+  return true;
+}
+
 export async function saveClient(request: Request, env: Env, name: string): Promise<Response> {
   if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
   const user = await admin(request, env);
   if (user instanceof Response) return user;
-  forgetRegistry();
-  const found = await lookup(env, name);
-  if (!found) return new Response("not found", { status: 404 });
-  const { directory, services } = found;
-  if (stateOf(directory, services) === "secret") return clientForm(env, user, name, directory, services, "デプロイのシークレットが使われているため、変更できません。", 409);
   const data = await request.formData();
-  const id = String(data.get("client_id") ?? "").trim();
-  const secret = String(data.get("client_secret") ?? "").trim();
-  const stored = Object.hasOwn(directory.registry.sharedClients, name) ? directory.registry.sharedClients[name] : undefined;
-  if (!id) return clientForm(env, user, name, directory, services, "クライアント ID を入れてください。", 400);
-  if (!secret && stored?.id !== id) return clientForm(env, user, name, directory, services, "クライアントシークレットを入れてください。", 400);
-  await registryFor(env).putSharedClient(name, { id, secret: secret || stored!.secret });
-  forgetRegistry();
-  audit(user, stored ? "update-client" : "create-client", name, secret ? ["id", "secret"] : ["id"]);
+  const failed = await storeClient(env, user, name, { id: String(data.get("client_id") ?? "").trim(), secret: String(data.get("client_secret") ?? "").trim() });
+  const found = failed && failed.status !== 404 ? await lookup(env, name) : null;
+  if (failed) return found ? clientForm(env, user, name, found.directory, found.services, failed.problem, failed.status) : new Response("not found", { status: 404 });
   return redirect(`/admin/services?saved=${encodeURIComponent(name)}`);
 }
 
@@ -115,8 +130,6 @@ export async function deleteClient(request: Request, env: Env, name: string): Pr
   if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
   const user = await admin(request, env);
   if (user instanceof Response) return user;
-  if (!(await lookup(env, name)) || !(await registryFor(env).putSharedClient(name, null))) return new Response("not found", { status: 404 });
-  forgetRegistry();
-  audit(user, "delete-client", name);
+  if (!(await removeClient(env, user, name))) return new Response("not found", { status: 404 });
   return redirect(`/admin/services?deleted=${encodeURIComponent(name)}`);
 }

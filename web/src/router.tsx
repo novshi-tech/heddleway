@@ -1,9 +1,8 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { createRootRouteWithContext, createRoute, createRouter, type ErrorComponentProps, Outlet, redirect, type RouterHistory, useLocation, useRouter } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import { createRootRouteWithContext, createRoute, createRouter, type ErrorComponentProps, lazyRouteComponent, Outlet, redirect, type RouterHistory, useLocation, useRouter } from "@tanstack/react-router";
+import { type ReactNode, Suspense, useEffect } from "react";
 import { AppShell } from "@/components/app-shell";
 import { Message } from "@/components/message";
-import { ScreenHeader } from "@/components/screen-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { meQuery, SignedOut } from "@/lib/api";
 import { FEATURE, type SectionId } from "@/features/topic-index/api";
@@ -13,7 +12,7 @@ import { type NowSearch, NowScreen, SECTIONS } from "@/features/topic-index/now"
 import { SuggestionsScreen } from "@/features/topic-index/suggestions";
 import { WritesProvider } from "@/features/topic-index/writes";
 import { type ConnectionsSearch, ConnectionsScreen, readSearch } from "@/features/settings/connections";
-import { homeOf, type Screen, SCREENS, screensFor } from "@/screens";
+import { type AdminPath, homeOf, type Screen, SCREENS, screensFor } from "@/screens";
 
 const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   loader: ({ context }) => context.queryClient.ensureQueryData({ ...meQuery, revalidateIfStale: true }),
@@ -87,16 +86,6 @@ function ScreenFrame({ screen, children }: { screen: Screen; children: ReactNode
   return children;
 }
 
-/** Stands in for a screen until it is built: the server-rendered page does the job. */
-function Upcoming({ screen }: { screen: Screen }) {
-  return (
-    <>
-      <ScreenHeader title={screen.label} />
-      <Message action={<a href={screen.current!} className={buttonVariants({ variant: "primary" })}>現在の画面を開く</a>}>この画面は準備中です。</Message>
-    </>
-  );
-}
-
 function Now({ search }: { search: NowSearch }) {
   const { data: me } = useSuspenseQuery(meQuery);
   return <NowScreen search={search} enabled={me.features.some((f) => f.name === FEATURE && f.enabled)} />;
@@ -160,20 +149,32 @@ const connections = createRoute({
   },
 });
 
-const upcoming = SCREENS.filter((s) => s.current !== null).map((screen) =>
-  createRoute({
+// Read when an admin opens one of them: most users never do (docs/adr/0017, decision 2).
+const adminScreens = () => import("@/features/admin");
+const adminRoute = (path: AdminPath, name: "ServicesScreen" | "AppsScreen" | "LocalServicesScreen" | "PluginsScreen") => {
+  const Content = lazyRouteComponent(adminScreens, name);
+  return createRoute({
     getParentRoute: () => root,
-    path: screen.path as Exclude<Screen["path"], "/now" | "/suggestions" | "/lists" | "/connections">,
+    path,
     component: () => (
-      <ScreenFrame screen={screen}>
-        <Upcoming screen={screen} />
+      <ScreenFrame screen={screenAt(path)}>
+        <Suspense fallback={<Message>読み込んでいます…</Message>}>
+          <Content />
+        </Suspense>
       </ScreenFrame>
     ),
-  }),
-);
+  });
+};
+
+const admin = [
+  adminRoute("/admin/services", "ServicesScreen"),
+  adminRoute("/admin/apps", "AppsScreen"),
+  adminRoute("/admin/local-services", "LocalServicesScreen"),
+  adminRoute("/admin/plugins", "PluginsScreen"),
+];
 
 export function makeRouter(queryClient: QueryClient, history?: RouterHistory) {
-  return createRouter({ routeTree: root.addChildren([index, now, suggestions, lists, connections, ...upcoming]), basepath: "/app", context: { queryClient }, history, defaultErrorComponent: LoadError });
+  return createRouter({ routeTree: root.addChildren([index, now, suggestions, lists, connections, ...admin]), basepath: "/app", context: { queryClient }, history, defaultErrorComponent: LoadError });
 }
 
 declare module "@tanstack/react-router" {

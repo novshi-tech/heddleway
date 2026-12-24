@@ -22,6 +22,7 @@ import {
   connections,
 } from "./web/connections";
 import { APP_PATH, appPage, featureApi, FEATURE_API_PATH, me, ME_PATH } from "./web/app";
+import { ADMIN_API_PATH, adminApi } from "./web/admin-api";
 import { SETTINGS_API_PATH, settingsApi } from "./web/settings-api";
 import { deleteClient, editClient, saveClient } from "./web/admin-clients";
 import { confirmDeleteApp, deleteApp, listAppsPage, previewApp, saveApp } from "./web/admin-apps";
@@ -67,6 +68,8 @@ const ROUTES: Route[] = [
   ["GET", ME_PATH, me],
   ["GET", FEATURE_API_PATH, (request, env, [name, path], ctx) => featureApi(request, env, name, path, ctx)],
   ["POST", FEATURE_API_PATH, (request, env, [name, path], ctx) => featureApi(request, env, name, path, ctx)],
+  ["GET", ADMIN_API_PATH, (request, env, [path]) => adminApi(request, env, path)],
+  ["POST", ADMIN_API_PATH, (request, env, [path]) => adminApi(request, env, path)],
   ["GET", SETTINGS_API_PATH, (request, env, [path], ctx) => settingsApi(request, env, path, ctx)],
   ["POST", SETTINGS_API_PATH, (request, env, [path], ctx) => settingsApi(request, env, path, ctx)],
   ["GET", "/connections", connections],
