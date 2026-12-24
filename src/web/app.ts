@@ -2,7 +2,8 @@ import { organizationName } from "../config";
 import { feature, features } from "../features";
 import { tunnelEnabled } from "../tunnel";
 import { vaultFor } from "../vault";
-import { escape } from "./html";
+import { escape, html } from "./html";
+import { page } from "./layout";
 import { isAdmin, redirect, sameOrigin, session, type Session } from "./session";
 
 // The single-page app (docs/adr/0017). Its files are built from web/ and served as static assets
@@ -27,20 +28,13 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-/** Whether the deployment serves the app's files. One without `assets` in its configuration keeps the pages it has. */
-export function hasApp(env: Env): boolean {
-  return !!(env as { ASSETS?: Fetcher }).ASSETS;
-}
-
 export async function appPage(request: Request, env: Env): Promise<Response> {
-  // A deployment whose config has no "assets" yet keeps working without the app.
-  const assets = (env as { ASSETS?: Fetcher }).ASSETS;
-  if (!assets) return new Response("not found", { status: 404 });
   const url = new URL(request.url);
   const user = await session(request, env);
   if (!user) return redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`);
-  const file = await assets.fetch(new URL("/app.html", url));
-  if (!file.ok) return new Response("not found", { status: 404 });
+  // A deployment's own configuration can lack "assets" after an upgrade (docs/deploy.md).
+  const file = await (env as { ASSETS?: Fetcher }).ASSETS?.fetch(new URL("/app.html", url));
+  if (!file?.ok) return page("画面を表示できません", html`<div class="card"><h1>画面を表示できません</h1><p>デプロイに画面のファイルが含まれていません。管理者に連絡してください。</p><p class="hint">管理者: デプロイの設定に <code>assets</code> を追加し、再度デプロイしてください。</p></div>`, undefined, 503);
   // Whose page this is, so that the app shows what it kept on this device only to the same user.
   const body = (await file.text()).replace("</head>", () => `<meta name="user" content="${escape(user.sub)}"></head>`);
   return new Response(body, {
@@ -85,8 +79,8 @@ export async function me(request: Request, env: Env): Promise<Response> {
         name: f.name,
         displayName: f.displayName,
         enabled: await vault.consented(f.name, f.formerNames),
-        // As for `/` (docs/adr/0011): when the feature cannot tell, the user starts at the connections.
-        home: (await f.userPage?.isHome?.(user.sub).catch(() => false)) ?? false,
+        // When the feature cannot tell, the user starts at the connections.
+        home: (await f.isHome?.(user.sub).catch(() => false)) ?? false,
       })),
     ),
   });

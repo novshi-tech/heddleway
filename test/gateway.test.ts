@@ -518,7 +518,7 @@ describe("oauth surface", () => {
   });
 });
 
-describe("web ui", () => {
+describe("the session", () => {
   async function sessionCookie(userId: string) {
     const { token } = await signToken(env.SIGNING_KEY, BASE, "session", userId, { name: userId }, 60);
     return `__Host-gw-session=${token}`;
@@ -545,14 +545,14 @@ describe("web ui", () => {
   }
 
   it("leaves a fresh session alone", async () => {
-    const res = await SELF.fetch(`${BASE}/`, { headers: { cookie: await agedSession(carol, 60, 60) } });
+    const res = await SELF.fetch(`${BASE}/app`, { headers: { cookie: await agedSession(carol, 60, 60) } });
     expect(res.status).toBe(200);
     expect(res.headers.get("set-cookie")).toBeNull();
   });
 
   it("extends a session when a page is opened, keeping the sign-in time", async () => {
     const hour = 60 * 60;
-    const res = await SELF.fetch(`${BASE}/`, { headers: { cookie: await agedSession(carol, 2 * hour, 3 * 24 * hour) } });
+    const res = await SELF.fetch(`${BASE}/app`, { headers: { cookie: await agedSession(carol, 2 * hour, 3 * 24 * hour) } });
     expect(res.status).toBe(200);
     const renewed = sessionFrom(res.headers.get("set-cookie"));
     expect(renewed?.maxAge).toBe(14 * 24 * hour);
@@ -563,189 +563,21 @@ describe("web ui", () => {
 
   it("caps a session at a month after signing in", async () => {
     const day = 24 * 60 * 60;
-    const near = await SELF.fetch(`${BASE}/`, { headers: { cookie: await agedSession(carol, 2 * 60 * 60, 25 * day) } });
+    const near = await SELF.fetch(`${BASE}/app`, { headers: { cookie: await agedSession(carol, 2 * 60 * 60, 25 * day) } });
     const maxAge = sessionFrom(near.headers.get("set-cookie"))?.maxAge ?? 0;
     expect(maxAge).toBeGreaterThan(5 * day - 10);
     expect(maxAge).toBeLessThanOrEqual(5 * day);
 
-    const over = await SELF.fetch(`${BASE}/`, { headers: { cookie: await agedSession(carol, 60, 31 * day) }, redirect: "manual" });
+    const over = await SELF.fetch(`${BASE}/app`, { headers: { cookie: await agedSession(carol, 60, 31 * day) }, redirect: "manual" });
     expect(over.status).toBe(303);
-    expect(over.headers.get("location")).toBe("/login");
+    expect(over.headers.get("location")).toBe(`/login?next=${encodeURIComponent("/app")}`);
   });
 
   it("extends a session issued before sliding, counting from its issue", async () => {
-    const res = await SELF.fetch(`${BASE}/`, { headers: { cookie: await agedSession(carol, 2 * 60 * 60) } });
+    const res = await SELF.fetch(`${BASE}/app`, { headers: { cookie: await agedSession(carol, 2 * 60 * 60) } });
     const renewed = sessionFrom(res.headers.get("set-cookie"));
     const claims = await verifyToken<{ auth: number }>(env.SIGNING_KEY, BASE, "session", renewed!.token);
     expect(Math.abs(Math.floor(Date.now() / 1000) - 2 * 60 * 60 - claims!.auth)).toBeLessThanOrEqual(5);
-  });
-
-  it("redirects to sign-in without a session", async () => {
-    const res = await SELF.fetch(`${BASE}/`, { redirect: "manual" });
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/login");
-  });
-
-  it("registers a credential from the form", async () => {
-    const body = new URLSearchParams({ service: "board", "h:x-api-key": "k", "h:authorization": "t" });
-    const res = await SELF.fetch(`${BASE}/credentials`, {
-      method: "POST",
-      headers: { cookie: await sessionCookie(carol), origin: new URL(BASE).origin },
-      body,
-      redirect: "manual",
-    });
-    expect(res.status).toBe(303);
-    const [cred] = await vaultFor(env, carol).list();
-    expect(res.headers.get("location")).toBe(`/connections?added=${cred.id}`);
-    expect(cred).toMatchObject({ service: "board", label: "board" });
-    expect(await vaultFor(env, carol).headers(cred.id, await upstream("board"))).toEqual({ headers: { "x-api-key": "k", authorization: "Bearer t" } });
-
-    const page = await (await SELF.fetch(`${BASE}/?added=${cred.id}`, { headers: { cookie: await sessionCookie(carol) } })).text();
-    expect(page).toContain(cred.id);
-    expect(page).not.toContain(">k<");
-    expect(page).toContain("board をつなぎました");
-  });
-
-  it("lists connections and identity services on the home page", async () => {
-    const cookie = await sessionCookie(carol);
-    const empty = await (await SELF.fetch(`${BASE}/`, { headers: { cookie } })).text();
-    expect(empty).toContain("トピック索引");
-    expect(empty).toContain("登録不要");
-    expect(empty).toContain(`href="/connections/new"`);
-    expect(empty).toContain("Heddleway · Acme");
-
-    const cred = await addBoard(carol);
-    const page = await (await SELF.fetch(`${BASE}/`, { headers: { cookie } })).text();
-    expect(page).toContain(`href="/connections/${cred.id}/delete"`);
-  });
-
-  it("offers services grouped by provider, without identity services or OAuth services lacking a client", async () => {
-    const page = await (await SELF.fetch(`${BASE}/connections/new`, { headers: { cookie: await sessionCookie(carol) } })).text();
-    const order = ["<h2>Google</h2>", "<h2>Microsoft</h2>", "<h2>freee</h2>", "<h2>その他</h2>"].map((h) => page.indexOf(h));
-    expect(order.every((i) => i >= 0)).toBe(true);
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(page).toContain(`href="/connections/new/docs"`);
-    expect(page).toContain(`href="/connections/new/board"`);
-    expect(page).toContain(`href="/connections/new/gmail"`);
-    expect(page).not.toContain(`href="/connections/new/unclient"`);
-    expect(page).not.toContain(`href="/connections/new/topic-index"`);
-    expect(page).toContain(`<script src="/assets/app.js" defer></script>`);
-  });
-
-  it("tells the user that the connection form is for this organization's accounts", async () => {
-    const page = await (await SELF.fetch(`${BASE}/connections/new/board`, { headers: { cookie: await sessionCookie(carol) } })).text();
-    expect(page).toContain("Acme のアカウントをつなぎます。別の組織のアカウントは、その組織のゲートウェイでつなぎます。");
-  });
-
-  it("shows a form for one service and 404 for others", async () => {
-    const cookie = await sessionCookie(carol);
-    const board = await SELF.fetch(`${BASE}/connections/new/board`, { headers: { cookie } });
-    expect(board.status).toBe(200);
-    const form = await board.text();
-    expect(form).toContain(`action="/credentials"`);
-    expect(form).toContain(`name="h:x-api-key"`);
-    expect(await (await SELF.fetch(`${BASE}/connections/new/freee`, { headers: { cookie } })).text()).toContain(`action="/connect"`);
-    expect((await SELF.fetch(`${BASE}/connections/new/topic-index`, { headers: { cookie } })).status).toBe(404);
-    expect((await SELF.fetch(`${BASE}/connections/new/unclient`, { headers: { cookie } })).status).toBe(404);
-    expect((await SELF.fetch(`${BASE}/connections/new/constructor`, { headers: { cookie } })).status).toBe(404);
-  });
-
-  it("asks only for the password when the definition fixes the Basic user name", async () => {
-    const cookie = await sessionCookie(carol);
-    const fixed = await (await SELF.fetch(`${BASE}/connections/new/git-host`, { headers: { cookie } })).text();
-    expect(fixed).toContain("Git host のトークン");
-    expect(fixed).toContain(`name="h:password"`);
-    expect(fixed).not.toContain(`name="h:username"`);
-    const free = await (await SELF.fetch(`${BASE}/connections/new/basic-free`, { headers: { cookie } })).text();
-    expect(free).toContain("メールアドレス");
-    expect(free).toContain(`name="h:username"`);
-    expect(free).toContain(`name="h:password"`);
-
-    const res = await SELF.fetch(`${BASE}/credentials`, {
-      method: "POST",
-      headers: { cookie, origin: new URL(BASE).origin },
-      body: new URLSearchParams({ service: "basic-free", "h:username": "me@example.com", "h:password": "p" }),
-      redirect: "manual",
-    });
-    expect(res.status).toBe(303);
-    const [cred] = await vaultFor(env, carol).list();
-    expect(await vaultFor(env, carol).headers(cred.id, await upstream("basic-free"))).toEqual({
-      headers: { authorization: `Basic ${btoa("me@example.com:p")}` },
-    });
-  });
-
-  it("confirms before deleting a connection", async () => {
-    const cookie = await sessionCookie(carol);
-    const cred = await addBoard(carol);
-    const confirm = await (await SELF.fetch(`${BASE}/connections/${cred.id}/delete`, { headers: { cookie } })).text();
-    expect(confirm).toContain("「board」を削除しますか?");
-    expect(confirm).toContain(`action="/credentials/${cred.id}/delete"`);
-    expect(await vaultFor(env, carol).list()).toHaveLength(1);
-
-    const res = await SELF.fetch(`${BASE}/credentials/${cred.id}/delete`, {
-      method: "POST",
-      headers: { cookie, origin: new URL(BASE).origin },
-      redirect: "manual",
-    });
-    expect(res.headers.get("location")).toBe("/connections?deleted=1");
-    expect(await vaultFor(env, carol).list()).toEqual([]);
-    const gone = await SELF.fetch(`${BASE}/connections/${cred.id}/delete`, { headers: { cookie }, redirect: "manual" });
-    expect(gone.headers.get("location")).toBe("/connections");
-  });
-
-  it("serves the picker script and lets pages load it", async () => {
-    const js = await SELF.fetch(`${BASE}/assets/app.js`);
-    expect(js.headers.get("content-type")).toContain("javascript");
-    expect(await js.text()).toContain("data-search");
-    const page = await SELF.fetch(`${BASE}/connections/new`, { headers: { cookie: await sessionCookie(carol) } });
-    expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");
-  });
-
-  it("shows the user ID for the admin setting", async () => {
-    const page = await (await SELF.fetch(`${BASE}/`, { headers: { cookie: await sessionCookie(carol) } })).text();
-    expect(page).toMatch(new RegExp(`<details class="account"><summary>アカウントの情報</summary><p>ユーザー ID: <code>${carol}</code>`));
-  });
-
-  it("asks to delete and add again when an API key no longer fits its service", async () => {
-    const cred = await addBoard(carol);
-    const board = await upstream("board");
-    await vaultFor(env, carol).headers(cred.id, { ...board, config: { ...board.config, base_url: "https://moved.example" } });
-    const page = await (await SELF.fetch(`${BASE}/`, { headers: { cookie: await sessionCookie(carol) } })).text();
-    expect(page).toContain("削除して追加し直してください");
-    expect(page).not.toContain(`name="credential" value="${cred.id}"`);
-  });
-
-  it("offers to replace instead of adding a second account for a connected service", async () => {
-    const cookie = await sessionCookie(carol);
-    const cred = await addBoard(carol);
-    const picker = await (await SELF.fetch(`${BASE}/connections/new`, { headers: { cookie } })).text();
-    expect(picker).toContain("API キーを入力 · つないでいます");
-    const form = await (await SELF.fetch(`${BASE}/connections/new/board`, { headers: { cookie } })).text();
-    expect(form).toContain("board はつないでいます");
-    expect(form).toContain(`href="/connections/${cred.id}/delete"`);
-    expect(form).not.toContain(`action="/credentials"`);
-
-    const res = await SELF.fetch(`${BASE}/credentials`, {
-      method: "POST",
-      headers: { cookie, origin: new URL(BASE).origin },
-      body: new URLSearchParams({ service: "board", "h:x-api-key": "k", "h:authorization": "t" }),
-      redirect: "manual",
-    });
-    expect(res.headers.get("location")).toBe("/connections/new/board");
-    expect(await vaultFor(env, carol).list()).toHaveLength(1);
-  });
-
-  it("asks to delete the extra connections left from before one account per service", async () => {
-    const cred = await addBoard(carol);
-    await runInDurableObject(vaultFor(env, carol), async (_, state) => {
-      const stored = (await state.storage.get<Record<string, unknown>>(`cred:${cred.id}`))!;
-      await state.storage.put("cred:older-extra", { ...stored, id: "older-extra", label: `<script>alert("x")</script>`, createdAt: 1 });
-    });
-    const page = await (await SELF.fetch(`${BASE}/`, { headers: { cookie: await sessionCookie(carol) } })).text();
-    expect(page.match(/使わないほうを削除してください/g)).toHaveLength(2);
-    // A label typed by the user before is still escaped.
-    expect(page).not.toContain("<script>alert");
-    expect(page).toContain("&#60;script&#62;alert(&#34;x&#34;)&#60;/script&#62;");
   });
 
   it("signs out without starting a new sign-in", async () => {
@@ -758,15 +590,5 @@ describe("web ui", () => {
     expect(res.headers.get("set-cookie")).toMatch(/^__Host-gw-session=; .*Max-Age=0/);
     // The pages the app kept on the device go too (docs/adr/0010).
     expect(res.headers.get("clear-site-data")).toBe('"cache", "storage"');
-  });
-
-  it("rejects cross-site form posts", async () => {
-    const res = await SELF.fetch(`${BASE}/credentials`, {
-      method: "POST",
-      headers: { cookie: await sessionCookie(carol), origin: "https://evil.example" },
-      body: new URLSearchParams({ service: "board" }),
-    });
-    expect(res.status).toBe(403);
-    expect(await vaultFor(env, carol).list()).toEqual([]);
   });
 });

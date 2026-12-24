@@ -34,7 +34,7 @@ npm run deploy -- acme
 - `IDENTITY_SIGNING_KEY` を変えると、`identity` の上流が古い公開鍵をキャッシュしている間は検証に失敗します。上流が JWKS を取り直すまで待つか、上流の公開鍵を差し替えます。
 - 設定を変えたら、`npm run deploy -- <名前>` で出し直します。設定をリポジトリで管理しているなら、コミットしてプッシュもします。
 - 新しい版で Durable Object やその migration が増えたときは(`wrangler.example.jsonc` の `durable_objects` と `migrations`)、各デプロイの設定にも同じものを足してから出し直します。deploy スキルが照らし合わせて直します。トンネル([ADR 0003](adr/0003-reverse-connection.md))の Durable Object `TUNNEL`(`TunnelConnection`、migration `v3` と、名前を変える `v4`)も、そうして足します。足していないデプロイでは、トンネルは使えません(ほかは今までどおり動きます)。
-- 画面(`/app`、[ADR 0017](adr/0017-single-page-app.md))の静的ファイルは、設定の `assets` で配信します。`directory` は設定ファイルからの相対パスなので、`deployments/<名前>.jsonc` には `"assets": { "directory": "../web/dist", "binding": "ASSETS", "html_handling": "none" }` と書きます。ビルドは `npm run deploy` が行います。`assets` を足していないデプロイでは `/app` が 404 になります(ほかは今までどおり動きます)。
+- 画面(`/app`、[ADR 0017](adr/0017-single-page-app.md))の静的ファイルは、設定の `assets` で配信します。`directory` は設定ファイルからの相対パスなので、`deployments/<名前>.jsonc` には `"assets": { "directory": "../web/dist", "binding": "ASSETS", "html_handling": "none" }` と書きます。ビルドは `npm run deploy` が行います。`assets` は必須です。足していないデプロイでは、画面の代わりに設定の不足を知らせるページ(503)を表示します(MCP・API の中継・サインインは動きます)。以前の画面の URL(`/connections`・`/setup`・`/admin/*`・`/features/<機能>`)は、`/app` の対応する画面に転送します。
 
 ### 設定をリポジトリで管理する
 
@@ -88,7 +88,7 @@ OAuth 2.0 のサービス(`auth.type` が `oauth2`)は、Web 画面から認可�
 
 クライアント ID とシークレットは、次のどちらかで登録します。
 
-- **管理画面**(おすすめ): 「接続先の管理」の「OAuth のクライアント」で、クライアントごとに入れます。デプロイし直す必要はなく、保存すると利用者の画面に出ます(反映まで最大 30 秒)。シークレットは `ENCRYPTION_KEY` で暗号化して保存します。管理画面を使うには、デプロイの設定の `ADMINS` に自分を入れておきます(「管理画面から接続先を足す」)。
+- **管理画面**(おすすめ): 「サービス管理」(`/app/admin/services`)で、サービスを選んで「OAuth クライアント」に入れます(同じクライアントを使うサービスには 1 回で反映されます)。デプロイし直す必要はなく、保存すると利用者の画面に表示されます(反映まで最大 30 秒)。シークレットは `ENCRYPTION_KEY` で暗号化して保存します。管理画面を使うには、デプロイの設定の `ADMINS` に自分を入れておきます(「管理画面からサービスを追加する」)。
 - **デプロイのシークレット**: クライアントの名前を大文字にした名前で登録します(ハイフンは `_` に)。こちらが登録されていれば、管理画面の値より優先されます。
 
 ```sh
@@ -102,13 +102,13 @@ npm run secret -- <名前> put OAUTH_<CLIENT>_CLIENT_SECRET
 
 アクセストークンは、期限の 1 分前からゲートウェイがリフレッシュします。リフレッシュトークンが失効したら、Web 画面に「再接続」が出ます。
 
-## 管理画面から接続先を足す
+## 管理画面からサービスを追加する
 
-デプロイの設定の `ADMINS` にユーザー ID をカンマ区切りで書くと、その人の画面に「接続先の管理」が出ます。ユーザー ID は、Web 画面のトップの一番下にある「アカウントの情報」を開くと表示されます(Entra は `entra_<テナント ID>_<オブジェクト ID>`、Google は `google_<sub>`)。
+デプロイの設定の `ADMINS` にユーザー ID をカンマ区切りで書くと、その人の画面のメニューに「管理」(サービス管理・アプリ管理・ローカルサービス管理・プラグイン管理)が表示されます。ユーザー ID は、Web 画面のアカウントのメニューに表示されます(Entra は `entra_<テナント ID>_<オブジェクト ID>`、Google は `google_<sub>`)。
 
-同じ人の画面には「プラグインの配布」も出ます。プラグインの zip(`.claude-plugin/plugin.json` を含むもの、2 MB まで)を追加すると、全員の「Claude につなぐ」からダウンロードできるようになります。名前と版は zip の中の `plugin.json` から読み、同じ名前で追加し直すと置き換わります。組み込みのプラグインと同じ名前は使えません。zip は Durable Object(`Registry`)に保管します。
+「プラグイン管理」では、プラグインを全員に配布できます。プラグインの zip(`.claude-plugin/plugin.json` を含むもの、2 MB まで)を追加すると、全員の「接続・連携」の「エージェント連携」からダウンロードできるようになります。名前と版は zip の中の `plugin.json` から読み、同じ名前で追加し直すと置き換わります。組み込みのプラグインと同じ名前は使えません。zip は Durable Object(`Registry`)に保管します。
 
-管理画面で足した接続先(ヘッダー、Basic 認証、OAuth 2.0)は、デプロイし直さなくても、全員の「接続を追加」に出ます(反映まで最大 30 秒)。定義は Durable Object(`Registry`)に、OAuth のクライアントシークレットは暗号化して保管します。組み込みと同じ名前は使えず、`SERVICES` に同じ名前があれば `SERVICES` が勝ちます。ベース URL のホストやトークンの URL、クライアント ID を変えると、その接続先の既存の接続は使えなくなり、利用者はつなぎ直すことになります(鍵が新しい向き先に送られないようにするため)。
+「サービス管理」で追加したサービス(ヘッダー、Basic 認証、OAuth 2.0)は、デプロイし直さなくても、全員が「接続・連携」で接続できます(反映まで最大 30 秒)。定義は Durable Object(`Registry`)に、OAuth のクライアントシークレットは暗号化して保管します。組み込みと同じ名前は使えず、`SERVICES` に同じ名前があれば `SERVICES` が勝ちます。ベース URL のホストやトークンの URL、クライアント ID を変えると、そのサービスの既存の接続は使えなくなり、利用者は再接続が必要になります(鍵が新しい向き先に送られないようにするため)。
 
 ゲートウェイのサインインを信頼する自社の API(`auth.type` が `identity`)は、ユーザーが何も登録しません。ゲートウェイがサインイン中のユーザーの ID(`sub`)を Ed25519 で署名し、`Authorization: Bearer <JWT>` として送ります。JWT は `iss` がゲートウェイの URL、`aud` が設定の `audience`、寿命は 5 分です。上流は `https://<ゲートウェイ>/.well-known/jwks.json` の公開鍵で検証します。Claude からは、`list_credentials` に `identity:<サービス名>` という認証情報として見えます。
 
@@ -135,7 +135,7 @@ node -e "crypto.subtle.generateKey({name:'Ed25519'},true,['sign','verify']).then
 
 > トピック索引の共有メールボックスは、この接続先を使いません。メンバーの委任(`Mail.Read.Shared`)で見回りで読みます(トピック索引の [0042](../topic-index/docs/adr/0042-shared-mailbox-by-polling.md))。デプロイの設定 `MURMUR_SHARED_SERVICES` に `shared-mailbox` を足し、Entra のアプリの API のアクセス許可(委任)に `Mail.Read.Shared`(か `Mail.ReadWrite.Shared`)を足して組織で同意すると使えます。ゲートウェイの要求するスコープには足さないでください(リフレッシュで未同意のスコープを求めて、接続が切れることがあります)。
 
-- 管理画面の「接続先を追加」で認証方式に「OAuth 2.0(client credentials)」を選び、トークンの URL・スコープ・クライアント ID・シークレットを入れます。設定ファイルに書くこともできます(クライアントは `OAUTH_<CLIENT>_CLIENT_ID` / `_CLIENT_SECRET`)。
+- 「サービス管理」でサービスを追加し、認証方式に「OAuth 2.0(client credentials)」を選び、トークンの URL・スコープ・クライアント ID・シークレットを入れます。設定ファイルに書くこともできます(クライアントは `OAUTH_<CLIENT>_CLIENT_ID` / `_CLIENT_SECRET`)。
 - 呼べるのは、同じ Cloudflare アカウントの Worker が名前付きのエントリポイント `Background` に張った Service Binding からだけです。名前付きのエントリポイントはインターネットに出ないので、呼び出し元との間のシークレットは要りません。そのアカウントに Worker をデプロイできる人は使える、という信頼の置き方です。
 - パスは `/<サービス名>/<上流のパス>`(`/api` は付けない)。ヘッダーの扱いとリダイレクトは REST と同じです。
 - アクセストークンは期限の 1 分前まで Worker のメモリで使い回し、保管しません。
@@ -184,7 +184,7 @@ freee のアプリ管理でアプリを作成し、コールバック URL を設
 
 ### Microsoft Graph(`graph`)
 
-サインイン用とは別の Entra アプリを登録します。プラットフォームは「Web」で、`src/catalog.ts` の `GRAPH_SCOPE` にある委任のアクセス許可を付けて、管理者の同意を与えます。`GRAPH_SCOPE` に許可が増えたとき(例: トピック索引の Teams のための `ChannelMember.Read.All`)は、Entra のアプリにも足して管理者の同意をやり直し、利用者は「つないだサービス」で Microsoft Graph をつなぎ直します。デプロイの設定の `MICROSOFT_TENANT_ID` にテナント ID を書きます。シークレットは `OAUTH_MICROSOFT_CLIENT_ID` / `OAUTH_MICROSOFT_CLIENT_SECRET` です。
+サインイン用とは別の Entra アプリを登録します。プラットフォームは「Web」で、`src/catalog.ts` の `GRAPH_SCOPE` にある委任のアクセス許可を付けて、管理者の同意を与えます。`GRAPH_SCOPE` に許可が増えたとき(例: トピック索引の Teams のための `ChannelMember.Read.All`)は、Entra のアプリにも足して管理者の同意をやり直し、利用者は「接続・連携」で Microsoft Graph を再接続します。デプロイの設定の `MICROSOFT_TENANT_ID` にテナント ID を書きます。シークレットは `OAUTH_MICROSOFT_CLIENT_ID` / `OAUTH_MICROSOFT_CLIENT_SECRET` です。
 
 ### Google(`gmail`・`drive`・`calendar`・`docs`・`sheets`・`tasks`・`chat`・`analytics`・`analytics-admin`)
 
@@ -243,7 +243,7 @@ Jira と同じ Atlassian のアプリ(`OAUTH_ATLASSIAN_CLIENT_ID` / `OAUTH_ATLAS
 - App permissions は「Read and write」、Type of App は「Web App, Automated App or Bot」(confidential client)にします。
 - Callback URI に `https://<ゲートウェイ>/connect/callback` を、Website URL にゲートウェイの URL を入れます。
 
-クライアントは `x`(管理画面の「OAuth のクライアント」、またはシークレット `OAUTH_X_CLIENT_ID` / `OAUTH_X_CLIENT_SECRET`)で、Keys and tokens の「OAuth 2.0 Client ID and Client Secret」を入れます(API Key や Bearer Token ではありません)。開発者アカウントの利用料は、このアプリにまとめてかかります。
+クライアントは `x`(「サービス管理」の「OAuth クライアント」、またはシークレット `OAUTH_X_CLIENT_ID` / `OAUTH_X_CLIENT_SECRET`)で、Keys and tokens の「OAuth 2.0 Client ID and Client Secret」を入れます(API Key や Bearer Token ではありません)。開発者アカウントの利用料は、このアプリにまとめてかかります。
 
 X は OAuth 1.0a のユーザー認証を 2027 年 1 月 31 日で終えるので、ゲートウェイは OAuth 2.0 だけを扱います。
 

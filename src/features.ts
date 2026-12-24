@@ -13,30 +13,17 @@ export interface Feature {
   // Names the feature went by before (docs/adr/0009). Requests, tokens, consent and app ports that
   // still carry one reach the feature as if they named it: `/api/<old>/...` and `/<old>/...` are
   // served (webhooks registered upstream keep their URL until they are renewed), and
-  // `/features/<old>/...` redirects to `/features/<name>/...`. Nothing new is issued under an old name.
+  // `/features/<old>/...` leads to the same screen as `/features/<name>/...`. Nothing new is issued under an old name.
   formerNames?: string[];
   displayName: string;
   // What turning the feature on lets it do, shown on the consent page.
   consentText: string;
   // Where the consent page sends the user back to, under `/<name>`.
   consentCallbackPath: string;
-  // Pages for the signed-in user at `/features/<name>` and below (the topic index's 0048 and 0051), linked
-  // from the home page. The gateway checks the session and passes the user's ID, the path under
-  // the page's root ('' for the root itself) and the root (`/features/<name>`, for links); the
-  // feature returns the page's title and body as HTML (escaping what it shows itself; it may use
-  // the gateway's page classes such as list, row-*, badge, hint, empty, notice, tabs and
-  // timeline), or null when there is no such page, and the gateway wraps it in its own layout.
-  userPage?: {
-    linkText: string;
-    render(userId: string, page: { path: string; base: string }, ctx: ExecutionContext): Promise<{ title: string; body: string } | null>;
-    // Whether the page's root is the user's home (docs/adr/0011): `/` sends them there, and the
-    // connections move to `/connections`. Absent or false keeps the connections at `/`.
-    isHome?(userId: string): Promise<boolean>;
-    // A form posted from the page (POST under `/features/<name>/...`, same origin only; the topic index's 0056).
-    // The gateway checks the session and the origin and passes the form; the feature does the user's own
-    // operation and returns where to go next (a path under the root), or null when there is no such action.
-    action?(userId: string, page: { path: string; base: string; form: FormData }, ctx: ExecutionContext): Promise<{ location: string } | null>;
-  };
+  // Whether the feature's screen is where the user starts (docs/adr/0011, 0017). Absent or false: the connections.
+  isHome?(userId: string): Promise<boolean>;
+  // Where the app shows what was at `/features/<name>/<path>` before it (docs/adr/0017), as a path under `/app`.
+  appPath?(path: string): string | null;
   // The JSON the single-page app reads and writes under `/ui/api/features/<name>/<path>` (docs/adr/0017).
   // The gateway checks the session, and for a POST the origin and that the body is JSON; the feature decides
   // what the paths mean, acts as that user only, and returns null when there is no such path.
@@ -45,7 +32,7 @@ export interface Feature {
   // reads `path` under `/api/<name>` for the user (as api_get with the feature's identity credential) and links
   // the `ui://` resource holding `html`. The view reads and writes through api_get / api_request with that
   // credential, so it can do only what the feature's REST allows, and the feature keeps the same operations
-  // on its own pages. Hosts without MCP Apps get the tool's JSON as text.
+  // on its own screens. Hosts without MCP Apps get the tool's JSON as text.
   mcpView?: {
     tool: string;
     title: string;

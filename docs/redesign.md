@@ -2,6 +2,8 @@
 
 更新日: 2026-10-28(管理画面の実装に合わせて改訂)
 
+画面の構成と URL は、[ADR 0017](adr/0017-single-page-app.md)(2026-12-24)で `/app` 以下に置き換えた。ここに残る画面の表は、当時の設計の記録。
+
 構想: [concept.md](concept.md)
 認可の設計: [auth-design.md](auth-design.md)
 

@@ -4,7 +4,7 @@ import type { OpenSection, ThreadOp, TopicFilter, TopicIndexService, TopicLine }
 import { DomainError, type ClosedPos, type ListView, type SuggestionItem, type ThreadItem } from '../domain';
 import { KIND_LABEL, kindOf, listGuides } from './my-lists';
 import { attentionGroups, dueState, jiraUrl, sortNow, type PageEntry, type PageList, type ThreadAction } from './now';
-import { actionLabel, RUN_ACCEPTED_PROMPT } from './suggestions-page';
+import { actionLabel, RUN_ACCEPTED_PROMPT } from './suggestions';
 
 // 画面（ゲートウェイの web/）が読み書きする JSON（ゲートウェイの docs/adr/0017、本体の 0059）。
 // 区分・並び・できる操作はここで決め、画面は並べて見せるだけにする。型は web/src/features/topic-index/api.ts と揃える。

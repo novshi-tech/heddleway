@@ -9,7 +9,7 @@ import { registryFor } from "../src/registry";
 import { parseFrontmatter, pluginSkills } from "../src/skills";
 import { signToken } from "../src/tokens";
 import { vaultFor } from "../src/vault";
-import { saveSkillsSetting, setup } from "../src/web/setup";
+import { settingsApi } from "../src/web/settings-api";
 import { makeZip } from "./helpers";
 
 const BASE = publicUrl(env);
@@ -155,36 +155,27 @@ describe("skills over MCP", () => {
 });
 
 describe("the switch for the built-in skills", () => {
-  async function cookie(userId: string) {
-    const { token } = await signToken(env.SIGNING_KEY, BASE, "session", userId, { name: userId }, 60);
-    return `__Host-gw-session=${token}`;
+  async function agent(e: Env, user: string, body?: unknown) {
+    const { token } = await signToken(env.SIGNING_KEY, BASE, "session", user, { name: user }, 60);
+    const headers = { cookie: `__Host-gw-session=${token}`, origin: new URL(BASE).origin, "content-type": "application/json" };
+    const request = new Request(`${BASE}/ui/api/settings/agent`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
+    const res = await settingsApi(request, e as never, "agent", createExecutionContext());
+    return { status: res.status, skills: ((await res.json()) as { skills?: unknown }).skills };
   }
 
-  it("is on the setup page and turns the built-in skills off for this user only", async () => {
+  it("turns the built-in skills off for this user only", async () => {
     const e = withMode("all");
     const user = unique("user");
-    const page = await (await setup(new Request(`${BASE}/setup`, { headers: { cookie: await cookie(user) } }), e)).text();
-    expect(page).toContain("このゲートウェイから届けています。");
-    expect(page).toContain('name="builtin" value="off"');
-
-    const post = (origin: string) =>
-      saveSkillsSetting(
-        new Request(`${BASE}/setup/skills`, { method: "POST", headers: { cookie: "", origin }, body: new URLSearchParams({ builtin: "off" }) }),
-        e,
-      );
-    expect((await post("https://evil.example")).status).toBe(403);
-    const res = await saveSkillsSetting(
-      new Request(`${BASE}/setup/skills`, { method: "POST", headers: { cookie: await cookie(user), origin: new URL(BASE).origin }, body: new URLSearchParams({ builtin: "off" }) }),
-      e,
-    );
-    expect(res.status).toBe(303);
+    expect((await agent(e, user)).skills).toEqual({ uploaded: true, builtin: true });
+    expect((await agent(e, user, { builtinSkills: false })).status).toBe(200);
     expect(await vaultFor(env, user).preference("skills:builtin")).toBe(false);
-    const after = await (await setup(new Request(`${BASE}/setup`, { headers: { cookie: await cookie(user) } }), e)).text();
-    expect(after).toContain("このゲートウェイからは届けていません。");
+    expect((await agent(e, user)).skills).toEqual({ uploaded: true, builtin: false });
+    expect((await agent(e, unique("user"))).skills).toEqual({ uploaded: true, builtin: true });
   });
 
-  it("is not shown when the deployment serves no skills", async () => {
-    const page = await (await setup(new Request(`${BASE}/setup`, { headers: { cookie: await cookie(unique("user")) } }), env)).text();
-    expect(page).not.toContain("共通スキル");
+  it("is not there when the deployment serves no skills", async () => {
+    const user = unique("user");
+    expect((await agent(env, user)).skills).toEqual({ uploaded: false, builtin: null });
+    expect((await agent(env, user, { builtinSkills: false })).status).toBe(404);
   });
 });

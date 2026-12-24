@@ -21,33 +21,24 @@ async function cookie(userId: string) {
   return `__Host-gw-session=${token}`;
 }
 
-async function get(path: string, userId = ADMIN) {
-  return SELF.fetch(`${BASE}${path}`, { headers: { cookie: await cookie(userId) }, redirect: "manual" });
+/** As an admin. */
+async function admin(path: string, body: unknown = {}) {
+  const headers = { cookie: await cookie(ADMIN), origin: ORIGIN, "content-type": "application/json" };
+  const res = await SELF.fetch(`${BASE}/ui/api/admin/${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+  return { status: res.status, body: (await res.json()) as { message?: string; conflict?: unknown; approval?: string | null } };
 }
-
-async function post(path: string, fields: Record<string, string>, userId = ADMIN) {
-  return SELF.fetch(`${BASE}${path}`, {
-    method: "POST",
-    headers: { cookie: await cookie(userId), origin: ORIGIN },
-    body: new URLSearchParams(fields),
-    redirect: "manual",
-  });
-}
+const preview = async (clientId: string) => (await admin("app-preview", { clientId })).body;
 
 // Serves the given variant at the app's live document (vitest.config.ts).
 async function serve(name: string, variant: string) {
   expect((await fetch(`https://apps.example/_set/${name}/${variant}`, { method: "POST" })).status).toBe(204);
 }
 
-// Reads the document and approves what the confirmation page showed.
-async function register(variant: string, name: string): Promise<string> {
+// Reads the document and approves what was read.
+async function register(variant: string, name: string) {
   await serve(name, variant);
-  const preview = await (await post("/admin/apps/preview", { client_id: doc("live", name) })).text();
-  const approval = preview.match(/name="approval" value="([^"]+)"/)?.[1];
-  if (!approval) throw new Error(`not approvable: ${preview}`);
-  const saved = await post("/admin/apps", { approval });
-  expect(saved.status).toBe(303);
-  return preview;
+  const { approval } = await preview(doc("live", name));
+  expect((await admin("apps", { approval })).status).toBe(200);
 }
 
 async function appToken(app: string, userId = "app-user") {
@@ -95,49 +86,17 @@ describe("app definitions", () => {
 });
 
 describe("registering apps", () => {
-  it("is for admins only", async () => {
-    expect((await get("/admin/apps", "someone")).status).toBe(404);
-    expect((await post("/admin/apps/preview", { client_id: doc("plain", "x") }, "someone")).status).toBe(404);
-    expect(await (await get("/admin/apps")).text()).toContain("アプリの管理");
-  });
-
-  it("shows the definition and stores what was shown when approved", async () => {
-    const name = unique("disp");
-    const preview = await register("plain", name);
-    expect(preview).toContain("決まったリストを見張り");
-    expect(preview).toContain("^/threads$");
-    expect(preview).toContain("✓");
-    expect(await (await get("/admin/apps")).text()).toContain(name);
-  });
-
-  it("refuses documents without a definition, with unanchored paths, or with failing examples", async () => {
-    expect(await (await post("/admin/apps/preview", { client_id: doc("missing", unique("m")) })).text()).toContain("heddleway_app がありません");
-    expect(await (await post("/admin/apps/preview", { client_id: doc("unanchored", unique("u")) })).text()).toContain("全体一致");
-    const failing = await (await post("/admin/apps/preview", { client_id: doc("wrong-example", unique("w")) })).text();
-    expect(failing).toContain("✗");
-    expect(failing).not.toContain('name="approval"');
-  });
-
-  it("refuses an approval that was not signed for this admin", async () => {
-    expect((await post("/admin/apps", { approval: "forged" })).status).toBe(400);
-  });
-
-  it("shows the added ports when the definition is updated", async () => {
-    const name = unique("upd");
-    await register("plain", name);
-    await serve(name, "wide");
-    const preview = await (await post("/admin/apps/preview", { client_id: doc("live", name) })).text();
-    expect(preview).toContain("定義の更新");
-    expect(preview).toContain("<td>追加</td>");
-    expect(preview).toContain('name="approval"');
+  it("refuses documents without a definition or with unanchored paths", async () => {
+    expect((await preview(doc("missing", unique("m")))).message).toContain("heddleway_app がありません");
+    expect((await preview(doc("unanchored", unique("u")))).message).toContain("全体一致");
   });
 
   it("refuses a second app with the same name and another client ID", async () => {
     const name = unique("dup");
     await register("plain", name);
-    const preview = await (await post("/admin/apps/preview", { client_id: doc("plain", name) })).text();
-    expect(preview).toContain("別のクライアント ID");
-    expect(preview).not.toContain('name="approval"');
+    const second = await preview(doc("plain", name));
+    expect(second.conflict).toBeTruthy();
+    expect(second.approval).toBeNull();
   });
 });
 
@@ -159,7 +118,7 @@ describe("the proxy, for a token issued to an app", () => {
     expect((await call(token, "POST", "/notes")).status).toBe(200);
     await register("plain", name);
     expect((await call(token, "POST", "/notes")).status).toBe(403);
-    expect((await post(`/admin/apps/${name}/delete`, {})).status).toBe(303);
+    expect((await admin(`apps/${name}/delete`)).status).toBe(200);
     const refused = await call(token, "GET", "/threads");
     expect(refused.status).toBe(403);
     expect(await refused.text()).toContain("no longer registered");

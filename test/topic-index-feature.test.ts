@@ -53,14 +53,23 @@ async function sessionCookie(userId: string) {
 
 const origin = new URL(BASE).origin;
 
+// What the app shows of the topic index (docs/adr/0017), and turning it off there.
+async function enabled(userId: string) {
+  const { features: shown } = (await (await call(on, "/ui/api/me", { headers: { cookie: await sessionCookie(userId) } })).json()) as { features: { name: string; enabled: boolean }[] };
+  return shown.find((f) => f.name === "topic-index")?.enabled;
+}
+async function disable(userId: string) {
+  return call(on, "/ui/api/settings/consents/topic-index/disable", { method: "POST", headers: { cookie: await sessionCookie(userId), origin, "content-type": "application/json" }, body: "{}" });
+}
+
 describe("The topic index off (no MURMUR_DB)", () => {
-  it("adds no feature, no routes and no home section", async () => {
+  it("adds no feature, no routes and no menu", async () => {
     expect(features(env)).toEqual([]);
     expect((await call(env, "/topic-index/timeline.html")).status).toBe(404);
     expect((await call(env, "/features/topic-index/consent?state=aaaaaaaaaaaaaaaaaaaa", { headers: { cookie: await sessionCookie(bob) } })).status).toBe(404);
     expect((await call(env, "/features/topic-index", { headers: { cookie: await sessionCookie(bob) } })).status).toBe(404);
-    const home = await (await call(env, "/", { headers: { cookie: await sessionCookie(bob) } })).text();
-    expect(home).not.toContain("このゲートウェイの機能");
+    const me = await call(env, "/ui/api/me", { headers: { cookie: await sessionCookie(bob) } });
+    expect(await me.json()).toMatchObject({ features: [] });
   });
 });
 
@@ -105,74 +114,43 @@ describe("The topic index on", () => {
     expect(await v.text()).toBe("hello");
   });
 
-  it("shows the signed-in user what to do now and the lists they are a member of, under /features/topic-index (the topic index's 0048, 0051)", async () => {
-    // Not signed in: sign in first, then come back here.
-    const anon = await call(on, "/features/topic-index");
-    expect(anon.headers.get("location")).toBe(`/login?next=${encodeURIComponent("/features/topic-index")}`);
-    const anonThread = await call(on, "/features/topic-index/threads/thr_1");
-    expect(anonThread.headers.get("location")).toBe(`/login?next=${encodeURIComponent("/features/topic-index/threads/thr_1")}`);
-
-    const cookie = await sessionCookie(bob);
-    const home = await (await call(on, "/", { headers: { cookie } })).text();
-    expect(home).toContain('<a href="/features/topic-index">今やること・参加中のリストを見る</a>');
-    // Not a member of any list: the home page stays the connections, which also live at /connections (docs/adr/0011).
-    expect(home).toContain("<h1>つないだサービス</h1>");
-    const connections = await (await call(on, "/connections", { headers: { cookie } })).text();
-    expect(connections).toContain('<a href="/features/topic-index">今やること・参加中のリストを見る</a>');
-    expect(connections).toContain('<a href="/connections">つないだサービス</a>');
-
-    const off = await (await call(on, "/features/topic-index", { headers: { cookie } })).text();
-    expect(off).toContain("<title>今やること - トピック索引</title>");
-    expect(off).toContain("<h1 class=\"sr-only\">今やること</h1>");
-    expect(off).toContain("まだどのリストのメンバーにもなっていません");
-    expect(off).toContain("トピック索引は無効になっています");
-
-    const lists = await (await call(on, "/features/topic-index/lists", { headers: { cookie } })).text();
-    expect(lists).toContain("<h1 class=\"sr-only\">参加中のリスト</h1>");
-    expect(lists).toContain('<a class="tab" href="/features/topic-index/lists" aria-current="page">参加中のリスト</a>');
-    expect(lists).toContain("まだどの共有リストのメンバーにもなっていません");
-
-    await vaultFor(env, bob).setConsent("topic-index", true);
-    const on_ = await (await call(on, "/features/topic-index", { headers: { cookie } })).text();
-    expect(on_).not.toContain("トピック索引は無効になっています");
-    // A topic the user cannot see, and paths the feature has no page for, are not found.
-    expect((await call(on, "/features/topic-index/threads/thr_nope", { headers: { cookie } })).status).toBe(404);
-    expect((await call(on, "/features/topic-index/elsewhere", { headers: { cookie } })).status).toBe(404);
-    // Only features with a page have one.
-    expect((await call(on, "/features/nothing", { headers: { cookie } })).status).toBe(404);
+  it("sends its former pages to the app's screens", async () => {
+    const moves: Record<string, string> = {
+      "": "/app/now",
+      "/lists": "/app/lists",
+      "/suggestions": "/app/suggestions",
+      "/threads/thr_1": "/app/now?topic=thr_1",
+      "/mine": "/app/now?section=mine",
+      "/awaiting": "/app/now?section=awaiting",
+      "/triage": "/app/now?section=triage",
+      "/attention": "/app/now?section=attention",
+    };
+    for (const [from, to] of Object.entries(moves)) {
+      // Under the former name too (docs/adr/0009).
+      for (const name of ["topic-index", "murmur"]) expect((await call(on, `/features/${name}${from}`)).headers.get("location"), from).toBe(to);
+    }
+    expect((await call(on, "/features/topic-index/elsewhere")).status).toBe(404);
+    expect((await call(on, "/features/nothing")).status).toBe(404);
   });
 
-  it("installs as an app that opens on the start page, and keeps only feature pages (docs/adr/0010)", async () => {
-    const manifest = (await (await call(on, "/manifest.webmanifest")).json()) as { start_url: string; scope: string; display: string; icons: { src: string }[] };
+  it("installs as an app that opens on the start page, and removes the service worker of the former pages (docs/adr/0010, 0017)", async () => {
+    const manifest = (await (await call(on, "/manifest.webmanifest")).json()) as { icons: { src: string }[] };
+    // The former pages' address as the ID keeps an installed copy the same app.
     expect(manifest).toMatchObject({ id: "/features/topic-index", start_url: "/", scope: "/", display: "standalone" });
-    // On a deployment without the app's files, on the topic index's page.
-    const bare = (await (await call({ ...on, ASSETS: undefined } as unknown as typeof on, "/manifest.webmanifest")).json()) as { start_url: string };
-    expect(bare.start_url).toBe("/features/topic-index");
+    expect(await (await call(env, "/manifest.webmanifest")).json()).toMatchObject({ id: "/", start_url: "/" });
     for (const { src } of manifest.icons) {
       const icon = await call(on, src);
       expect(icon.headers.get("content-type")).toBe("image/png");
       expect(new Uint8Array(await icon.arrayBuffer()).slice(1, 4)).toEqual(new TextEncoder().encode("PNG"));
     }
-    // Without the topic index the app opens on the home page.
-    expect(((await (await call(env, "/manifest.webmanifest")).json()) as { start_url: string }).start_url).toBe("/");
 
     const sw = await call(on, "/sw.js");
     expect(sw.headers.get("content-type")).toContain("text/javascript");
     expect(sw.headers.get("cache-control")).toBe("no-cache");
     const code = await sw.text();
-    expect(code).toContain('redirect: "manual"');
-    // Every page links the manifest and registers the worker, and the page's policy lets them load.
-    const page = await call(on, "/features/topic-index", { headers: { cookie: await sessionCookie(bob) } });
-    const text = await page.text();
-    expect(text).toContain('<link rel="manifest" href="/manifest.webmanifest">');
-    expect(text).toContain('<script src="/assets/pwa.js" defer></script>');
-    expect(page.headers.get("content-security-policy")).toContain("manifest-src 'self'; worker-src 'self'");
-    // Forms marked data-async post in place with fetch (docs/adr/0014), so the policy lets the page call its own origin.
-    expect(page.headers.get("content-security-policy")).toContain("connect-src 'self'");
-    const pwa = await (await call(on, "/assets/pwa.js")).text();
-    expect(pwa).toContain('register("/sw.js", { scope: "/" })');
-    expect(pwa).toContain('form.hasAttribute("data-async")');
-    expect(pwa).toContain('headers: { accept: "application/json" }');
+    expect(code).toContain("caches.delete");
+    expect(code).toContain("registration.unregister()");
+    expect(code).not.toContain('"fetch"');
   });
 
   it("asks the user to turn the topic index on at the gateway, and returns to the topic index with a code for that user", async () => {
@@ -254,31 +232,6 @@ describe("The topic index on", () => {
     expect(got).toMatchObject({ status: 200, service: "topic-index", body: [] });
   });
 
-  it("passes forms posted from the user's pages to the feature, same origin and signed in only, and answers 303 to the feature's page (the topic index's 0056)", async () => {
-    const cookie = await sessionCookie(bob);
-    const post = (path: string, headers: Record<string, string>) =>
-      call(on, path, { method: "POST", headers: { ...headers, "content-type": "application/x-www-form-urlencoded" }, body: "decision=accepted&item=thr_1%7Csug_1" });
-    expect((await post("/features/topic-index/suggestions", { cookie })).status).toBe(403);
-    expect((await post("/features/topic-index/suggestions", { cookie, origin: "https://evil.example" })).status).toBe(403);
-    expect((await post("/features/topic-index/suggestions", { origin })).headers.get("location")).toBe("/login");
-    const ok = await post("/features/topic-index/suggestions", { cookie, origin });
-    expect(ok.status).toBe(303);
-    expect(ok.headers.get("location")).toBe("/features/topic-index/suggestions");
-    // A form the page posts in place (docs/adr/0014) gets the outcome as JSON instead of the redirect.
-    const inPlace = await post("/features/topic-index/suggestions", { cookie, origin, accept: "application/json" });
-    expect(inPlace.status).toBe(200);
-    expect(await inPlace.json()).toEqual({ location: "/features/topic-index/suggestions" });
-    const signedOut = await post("/features/topic-index/suggestions", { origin, accept: "application/json" });
-    expect(signedOut.status).toBe(401);
-    expect(await signedOut.json()).toEqual({ error: "signed_out" });
-    const op = await post("/features/topic-index/threads/thr_nope", { cookie, origin });
-    expect(op.status).toBe(303);
-    expect(op.headers.get("location")).toBe("/features/topic-index/threads/thr_nope");
-    // Paths the feature has no action for, and features without a page, are not found; consent and disable keep their own routes.
-    expect((await post("/features/topic-index/lists", { cookie, origin })).status).toBe(404);
-    expect((await post("/features/nothing/x", { cookie, origin })).status).toBe(404);
-  });
-
   it("answers the app's JSON to the signed-in user, and takes writes as JSON from the same origin only (docs/adr/0017)", async () => {
     const cookie = await sessionCookie(bob);
     const api = "/ui/api/features/topic-index";
@@ -304,25 +257,18 @@ describe("The topic index on", () => {
     expect((await call(env, `${api}/now`, { headers: { cookie } })).status).toBe(404);
   });
 
-  it("can be turned off from the home page", async () => {
+  it("is shown as on or off in the app, which can turn it off", async () => {
     await vaultFor(env, bob).setConsent("topic-index", true);
-    const cookie = await sessionCookie(bob);
-    expect(await (await call(on, "/", { headers: { cookie } })).text()).toContain("このゲートウェイの機能");
-    const res = await call(on, "/features/topic-index/disable", { method: "POST", headers: { cookie, origin } });
-    expect(res.headers.get("location")).toBe("/connections?disabled=1");
+    expect(await enabled(bob)).toBe(true);
+    expect((await disable(bob)).status).toBe(200);
+    expect(await enabled(bob)).toBe(false);
     expect(await vaultFor(env, bob).consented("topic-index")).toBe(false);
   });
 });
 
 describe("the former name murmur (docs/adr/0009)", () => {
-  it("moves the user's pages under /features/murmur to /features/topic-index, keeping the path and the query", async () => {
-    const cookie = await sessionCookie(bob);
-    const root = await call(on, "/features/murmur", { headers: { cookie } });
-    expect(root.status).toBe(301);
-    expect(root.headers.get("location")).toBe("/features/topic-index");
-    const thread = await call(on, "/features/murmur/threads/thr_1?since=x", { headers: { cookie } });
-    expect(thread.headers.get("location")).toBe("/features/topic-index/threads/thr_1?since=x");
-    const consent = await call(on, "/features/murmur/consent?state=aaaaaaaaaaaaaaaaaaaa", { headers: { cookie } });
+  it("shows the consent page under the new name", async () => {
+    const consent = await call(on, "/features/murmur/consent?state=aaaaaaaaaaaaaaaaaaaa", { headers: { cookie: await sessionCookie(bob) } });
     expect(await consent.text()).toContain('action="/features/topic-index/consent"');
   });
 
@@ -343,10 +289,8 @@ describe("the former name murmur (docs/adr/0009)", () => {
 
   it("counts a consent recorded under murmur, and turning off removes it", async () => {
     await vaultFor(env, bob).setConsent("murmur", true);
-    const cookie = await sessionCookie(bob);
-    expect(await (await call(on, "/", { headers: { cookie } })).text()).toContain('<span class="badge">有効</span>');
-    expect(await (await call(on, "/features/topic-index", { headers: { cookie } })).text()).not.toContain("トピック索引は無効になっています");
-    await call(on, "/features/topic-index/disable", { method: "POST", headers: { cookie, origin } });
+    expect(await enabled(bob)).toBe(true);
+    await disable(bob);
     expect(await vaultFor(env, bob).consented("topic-index", ["murmur"])).toBe(false);
   });
 

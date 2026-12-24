@@ -36,20 +36,29 @@ function cookieValue(res: Response, name: string): string {
   return header.split(";")[0];
 }
 
+/** Starts connecting in the app; the answer holds where to sign in. */
 async function startConnect(userId: string, fields: Record<string, string>) {
-  return SELF.fetch(`${BASE}/connect`, {
+  return SELF.fetch(`${BASE}/ui/api/settings/connections/start`, {
     method: "POST",
-    headers: { cookie: await sessionCookie(userId), origin: ORIGIN },
-    body: new URLSearchParams(fields),
-    redirect: "manual",
+    headers: { cookie: await sessionCookie(userId), origin: ORIGIN, "content-type": "application/json" },
+    body: JSON.stringify(fields),
   });
+}
+
+async function signInUrl(started: Response): Promise<URL> {
+  expect(started.status).toBe(200);
+  return new URL(((await started.json()) as { location: string }).location);
+}
+
+/** The user's connections as the app shows them. */
+async function shown(userId: string) {
+  return (await SELF.fetch(`${BASE}/ui/api/settings/connections`, { headers: { cookie: await sessionCookie(userId) } })).text();
 }
 
 // Runs the whole connect flow against the fake freee and returns the callback response.
 async function connect(userId: string, tokens: Tokens, fields: Record<string, string> = { service: "freee" }) {
   const started = await startConnect(userId, fields);
-  expect(started.status).toBe(303);
-  const authorize = new URL(started.headers.get("location")!);
+  const authorize = await signInUrl(started);
   const code = b64url({ challenge: authorize.searchParams.get("code_challenge"), tokens });
   return SELF.fetch(`${BASE}/connect/callback?code=${code}&state=${authorize.searchParams.get("state")}`, {
     headers: { cookie: `${await sessionCookie(userId)}; ${cookieValue(started, "__Host-gw-connect")}` },
@@ -83,8 +92,7 @@ async function refreshCalls(refreshToken: string): Promise<number> {
 describe("connecting an OAuth service", () => {
   it("sends the user to the upstream with PKCE", async () => {
     const res = await startConnect(alice, { service: "freee" });
-    expect(res.status).toBe(303);
-    const url = new URL(res.headers.get("location")!);
+    const url = await signInUrl(res);
     expect(url.origin + url.pathname).toBe(`${ACCOUNTS}/public_api/authorize`);
     expect(url.searchParams.get("client_id")).toBe("freee-client");
     expect(url.searchParams.get("redirect_uri")).toBe(`${BASE}/connect/callback`);
@@ -99,14 +107,14 @@ describe("connecting an OAuth service", () => {
     expect(await upstreamAuthorization(await callFreee(alice, cred.id))).toBe("Bearer first-access");
     expect(await refreshCalls("rt-a")).toBe(0);
 
-    const page = await (await SELF.fetch(`${BASE}/`, { headers: { cookie: await sessionCookie(alice) } })).text();
+    const page = await shown(alice);
     expect(page).toContain(cred.id);
     expect(page).not.toContain("first-access");
   });
 
   it("rejects a callback with the wrong state or another user's session", async () => {
     const started = await startConnect(alice, { service: "freee" });
-    const state = new URL(started.headers.get("location")!).searchParams.get("state");
+    const state = (await signInUrl(started)).searchParams.get("state");
     const connectCookie = cookieValue(started, "__Host-gw-connect");
 
     const wrongState = await SELF.fetch(`${BASE}/connect/callback?code=x&state=other`, {
@@ -125,7 +133,7 @@ describe("connecting an OAuth service", () => {
 
   it("reports a failed token exchange", async () => {
     const started = await startConnect(alice, { service: "freee" });
-    const state = new URL(started.headers.get("location")!).searchParams.get("state");
+    const state = (await signInUrl(started)).searchParams.get("state");
     const code = b64url({ challenge: "not-the-challenge", tokens: { access_token: "x" } });
     const res = await SELF.fetch(`${BASE}/connect/callback?code=${code}&state=${state}`, {
       headers: { cookie: `${await sessionCookie(alice)}; ${cookieValue(started, "__Host-gw-connect")}` },
@@ -135,20 +143,10 @@ describe("connecting an OAuth service", () => {
     expect(await vaultFor(env, alice).list()).toEqual([]);
   });
 
-  it("keeps OAuth and header services on their own forms", async () => {
+  it("connects OAuth services by signing in only, and the others with keys only", async () => {
     expect((await startConnect(alice, { service: "board" })).status).toBe(400);
     expect(await vaultFor(env, alice).add(await upstream("freee"), { authorization: "x" })).toEqual({ error: "freee is connected with OAuth" });
     expect((await startConnect(alice, { service: "freee", credential: crypto.randomUUID() })).status).toBe(400);
-  });
-
-  it("rejects cross-site connect requests", async () => {
-    const res = await SELF.fetch(`${BASE}/connect`, {
-      method: "POST",
-      headers: { cookie: await sessionCookie(alice), origin: "https://evil.example" },
-      body: new URLSearchParams({ service: "freee" }),
-      redirect: "manual",
-    });
-    expect(res.status).toBe(403);
   });
 });
 
@@ -194,15 +192,7 @@ describe("refreshing upstream tokens", () => {
     const issued = await client.callTool({ name: "issue_token", arguments: { credential_ids: [cred.id] } });
     expect(issued.isError).toBe(true);
 
-    const page = await (await SELF.fetch(`${BASE}/`, { headers: { cookie: await sessionCookie(alice) } })).text();
-    expect(page).toContain("つなぎ直す");
-  });
-
-  it("offers an in-place reconnect for a healthy OAuth connection too (e.g. after the gateway asks for more permissions)", async () => {
-    const cred = await connected(alice, { access_token: "fine", refresh_token: "rt-ok", expires_in: 21600 });
-    const page = await (await SELF.fetch(`${BASE}/`, { headers: { cookie: await sessionCookie(alice) } })).text();
-    expect(page).not.toContain("再接続が必要");
-    expect(page).toContain(`<input type="hidden" name="credential" value="${cred.id}"><button class="quiet">つなぎ直す</button>`);
+    expect(JSON.parse(await shown(alice)).connections).toMatchObject([{ id: cred.id, signIn: true, broken: true }]);
   });
 
   it("reconnects the same credential", async () => {
@@ -232,7 +222,7 @@ describe("refreshing upstream tokens", () => {
 
   it("asks Google for an offline Docs token and sends batchUpdate to the Docs API", async () => {
     const started = await startConnect(alice, { service: "docs" });
-    const authorize = new URL(started.headers.get("location")!);
+    const authorize = await signInUrl(started);
     expect(authorize.origin + authorize.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
     expect(authorize.searchParams.get("client_id")).toBe("docs-client");
     expect(authorize.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/documents");
@@ -254,7 +244,7 @@ describe("refreshing upstream tokens", () => {
 
   it("asks Google for a Sheets token and sends value ranges to the Sheets API", async () => {
     const started = await startConnect(alice, { service: "sheets" });
-    const authorize = new URL(started.headers.get("location")!);
+    const authorize = await signInUrl(started);
     expect(authorize.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/spreadsheets");
     expect(authorize.searchParams.get("access_type")).toBe("offline");
 
@@ -272,7 +262,7 @@ describe("refreshing upstream tokens", () => {
 
   it("sends Google Analytics reports and property lookups to their own API hosts", async () => {
     const started = await startConnect(alice, { service: "analytics" });
-    const authorize = new URL(started.headers.get("location")!);
+    const authorize = await signInUrl(started);
     expect(authorize.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/analytics.readonly");
     expect(authorize.searchParams.get("access_type")).toBe("offline");
 

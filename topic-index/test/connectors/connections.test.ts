@@ -446,7 +446,7 @@ describe('H3 個人の箱をつなぐ', () => {
     }
 
     it('同意 → リストを選んでもらう → 個人リストを作り（読者は本人だけ。アドレスは userinfo のメール）、キューに setup を積む。何度呼んでも同じ', async () => {
-      expect(await consentGtasks('u_bob')).toMatchObject({ ok: true, message: expect.stringMatching(/Google Tasks のタスクのリストを選んで/) });
+      expect(await consentGtasks('u_bob')).toMatchObject({ ok: true, message: expect.stringMatching(/Google Tasks のタスクのリストを選択して/) });
       expect(await ctx.connections.connectGoogleTasks('u_bob')).toEqual({
         status: 'choose_list',
         lists: [
@@ -542,7 +542,7 @@ describe('H3 個人の箱をつなぐ', () => {
     }
 
     it('同意 → 個人リストを作り（読者は本人だけ。アドレスは profile の主のアドレスだけ）、キューに setup を積む。何度呼んでも同じ', async () => {
-      expect(await consentGmail('u_bob')).toMatchObject({ ok: true, message: expect.stringMatching(/Bob Tanaka の Gmail をつなぎました。これから届くメールを取り込みます/) });
+      expect(await consentGmail('u_bob')).toMatchObject({ ok: true, message: expect.stringMatching(/Bob Tanaka の Gmail を接続しました。これから届くメールを取り込みます/) });
       // 同意から戻ったところで作る（何度呼んでも同じデータソース）
       const queuedByConsent = [...queued];
       const r = await ctx.connections.connectGmail('u_bob');
@@ -566,7 +566,7 @@ describe('H3 個人の箱をつなぐ', () => {
 
     it('表示名がなければ、サインインの名前に倒れる（Google Tasks と同じ）', async () => {
       gmail.sendAsList = [{ sendAsEmail: 'bob@gws.example', isPrimary: true }];
-      expect(await consentGmail('u_bob')).toMatchObject({ ok: true, message: expect.stringMatching(/Bob の Gmail をつなぎました/) });
+      expect(await consentGmail('u_bob')).toMatchObject({ ok: true, message: expect.stringMatching(/Bob の Gmail を接続しました/) });
     });
 
     it('主のアドレスが別の人のアドレスなら 409 でつながない（Outlook と同じ。何も残さない）', async () => {
@@ -1033,7 +1033,7 @@ describe('H3 個人の箱をつなぐ', () => {
       const r = await ctx.connections.connectLine('u_bob');
       if (r.status !== 'authorize') throw new Error(r.status);
       const st = new URL(r.authorize_url).searchParams.get('state');
-      expect(await ctx.connections.callback({ state: st, code: gw.approve('u_bob'), error: null })).toMatchObject({ ok: true, message: expect.stringMatching(/LINE 公式アカウント.*つなぎました/) });
+      expect(await ctx.connections.callback({ state: st, code: gw.approve('u_bob'), error: null })).toMatchObject({ ok: true, message: expect.stringMatching(/LINE 公式アカウント.*接続しました/) });
       expect(await state.source((await sharedDs()).id)).toMatchObject({ kind: 'line', gatewayCredentialId: 'gw_bob_bmn' });
     });
 

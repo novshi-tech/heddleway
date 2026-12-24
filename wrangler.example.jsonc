@@ -47,7 +47,7 @@
     "ALLOWED_ORGANIZATIONS": "",
     "OIDC_ORGANIZATION_CLAIM": "",
     "IDP_NAME": "",
-    // Comma-separated user IDs (under "アカウントの情報" on the web UI's home page) who may manage services.
+    // Comma-separated user IDs (in the account menu of the web UI) who may manage services.
     "ADMINS": "",
     // Entra tenant ID for Microsoft Graph. Graph is offered only when this is set.
     "MICROSOFT_TENANT_ID": "",

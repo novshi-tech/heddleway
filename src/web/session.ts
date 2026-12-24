@@ -118,7 +118,7 @@ export async function loginCallback(request: Request, env: Env): Promise<Respons
     : null;
   const code = params.get("code");
   if (!pending || pending.sub !== params.get("state") || !code) {
-    return page("サインイン", html`<div class="card"><h1>サインインできませんでした</h1><p>時間がたちすぎたか、別のタブで操作した可能性があります。</p><p><a href="/login">もう一度サインインする</a></p></div>`, undefined, 400);
+    return page("サインイン", html`<div class="card"><h1>サインインできませんでした</h1><p>有効期限が切れたか、別のタブで操作した可能性があります。</p><p><a href="/login">サインイン</a></p></div>`, undefined, 400);
   }
   try {
     const user = await signIn(env, {
@@ -145,7 +145,7 @@ export function logout(request: Request, env: Env): Response {
   // Stop here: going straight to /login would sign the user back in through the IdP's own session.
   return page(
     "サインアウト",
-    html`<div class="card"><h1>サインアウトしました</h1><p><a href="/login">もう一度サインインする</a></p></div>`,
+    html`<div class="card"><h1>サインアウトしました</h1><p><a href="/login">サインイン</a></p></div>`,
     // Also drop the pages the app kept on this device and its service worker (docs/adr/0010).
     new Headers({ "set-cookie": cookie(SESSION_COOKIE, "", 0), "clear-site-data": '"cache", "storage"' }),
   );

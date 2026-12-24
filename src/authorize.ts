@@ -66,7 +66,7 @@ function consentPage(client: ClientInfo, request: AuthRequest, handle: string, h
 <p>${origin}</p>
 <p>アクセス権は <strong>${redirectHost}</strong> に送られます。</p>
 ${local && html`<p><strong>このコンピューター上のアプリにアクセス権を渡します。</strong>自分でサインインを始めた場合だけ続けてください。</p>`}
-<p>許可すると、このアプリはあなたがつないだサービスの API を呼び出せるようになります。</p>
+<p>許可すると、このアプリはあなたの接続サービスの API を呼び出せるようになります。</p>
 <form method="post" class="actions">
   <input type="hidden" name="handle" value="${handle}">
   <button name="decision" value="approve">許可して会社のアカウントでサインイン</button>
@@ -78,7 +78,7 @@ ${local && html`<p><strong>このコンピューター上のアプリにアク�
 }
 
 function renderError(message: string, status = 400): Response {
-  return page("エラー", html`<div class="card"><h1>続けられませんでした</h1><p>${message}</p></div>`, undefined, status);
+  return page("エラー", html`<div class="card"><h1>処理を続行できませんでした</h1><p>${message}</p></div>`, undefined, status);
 }
 
 function redirectToClient(redirectUri: string, params: Record<string, string | undefined>, headers = new Headers()): Response {
