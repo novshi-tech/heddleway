@@ -14,7 +14,7 @@
 //
 // Before a deploy, the plugins under plugins/ are zipped into dist/plugins.js, which the
 // Worker bundles, so that the web UI offers the skills of the version it runs, and the
-// single-page app is built from web/ into web/dist (docs/adr/0017).
+// single-page app is built from web/ into dist/app.js (docs/adr/0017), bundled the same way.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -52,7 +52,7 @@ if ((command === "deploy" || command === "versions") && !existsSync(join(root, "
   process.exit(2);
 }
 
-// The single-page app that the config's "assets" point to; web/ also has its own dependencies.
+// The single-page app; web/ also has its own dependencies.
 if (command === "deploy" || command === "versions") {
   if (!existsSync(join(root, "web", "node_modules"))) {
     console.error("web/node_modules is missing: run npm install at the repository root first");
