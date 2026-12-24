@@ -38,6 +38,7 @@ function answer(input: string, init?: RequestInit): Response {
   if (path === "/me") return Response.json({ user: { id: "user-1", name: "山田 花子" }, organization: "Acme", admin: false, tunnel: true, features: [{ name: "topic-index", displayName: "トピック索引", enabled: true, home: true }] });
   if (path === "/now") return Response.json({ ...now, suggestions: suggestions.open.length });
   if (path === "/suggestions") return Response.json(suggestions);
+  if (path === "/threads/gone") return Response.json({ error: "not_found" }, { status: 404 });
   return Response.json(topic(path.split("/")[2]!));
 }
 
@@ -121,6 +122,18 @@ describe("今やること on a wide screen", () => {
     expect(titles()).toEqual(["契約更新", "請求書の宛名", "導入時期の問い合わせ"]);
   });
 
+  it("follows the server after an operation, also beside a topic that is gone", async () => {
+    open("/app/now?topic=gone");
+    await screen.findByText("トピックが見つかりません。");
+    await userEvent.click(screen.getByRole("checkbox", { name: "見積書の再送を選択" }));
+    await userEvent.click(list().getByRole("button", { name: "完了にする" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 100));
+    now.sections.mine.unshift(row("t1", "見積書の再送"));
+    await userEvent.click(screen.getByRole("button", { name: "再読み込み" }));
+    await waitFor(() => expect(titles()).toContain("見積書の再送"));
+  });
+
   it("narrows by title or counterpart, list and due date", async () => {
     open("/app/now");
     await screen.findByText("見積書の再送の件です。");
@@ -190,6 +203,17 @@ describe("提案", () => {
     expect(screen.getByRole("status").textContent).toContain("2 件の提案を承認しました");
     dispatchEvent(new Event("pagehide"));
     expect(posts.map((p) => p.body)).toEqual(["s1", "s3"].map((suggestionId) => ({ items: [{ threadId: "t1", suggestionId }], decision: "accepted" })));
+  });
+
+  it("sends the held decision when the page is hidden", async () => {
+    suggestions.open = [suggestion("s1")];
+    open("/app/suggestions");
+    await userEvent.click(await screen.findByRole("button", { name: "承認" }));
+    expect(posts).toEqual([]);
+    const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    state.mockRestore();
+    await waitFor(() => expect(posts).toHaveLength(1));
   });
 
   it("sends the held approvals before the agent starts", async () => {

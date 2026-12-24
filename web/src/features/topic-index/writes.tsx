@@ -27,11 +27,25 @@ const Context = createContext<Writes<Patch> | null>(null);
 /** Above the screens, so that an operation and its notice outlive the screen it was made on. */
 export function WritesProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient();
-  const [writes] = useState(() => new Writes<Patch>(() => client.invalidateQueries({ queryKey: [FEATURE] }, { throwOnError: true })));
+  const [writes] = useState(
+    () =>
+      new Writes<Patch>(async () => {
+        await client.invalidateQueries({ queryKey: [FEATURE] });
+        // Still invalid: the read failed, or waits for the network. A topic that is gone has no newer data to wait for.
+        const stale = client.getQueryCache().findAll({ queryKey: [FEATURE], type: "active" });
+        if (stale.some((q) => q.state.isInvalidated && !(q.state.error instanceof Refused))) throw new Error("not refreshed");
+      }),
+  );
   useEffect(() => {
+    // A phone may end a page in the background without another event: send what is held when it is hidden.
+    const hidden = () => {
+      if (document.visibilityState === "hidden") void writes.flush();
+    };
+    document.addEventListener("visibilitychange", hidden);
     addEventListener("pagehide", writes.leave);
     beforeSignOut.add(writes.flush);
     return () => {
+      document.removeEventListener("visibilitychange", hidden);
       removeEventListener("pagehide", writes.leave);
       beforeSignOut.delete(writes.flush);
     };

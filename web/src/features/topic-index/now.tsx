@@ -102,12 +102,12 @@ export function NowScreen({ search, enabled }: { search: NowSearch; enabled: boo
 
   const tickedRows = shown.filter((r) => ticked.has(r.id));
   const toggle = (id: string) => setTicked((old) => (old.has(id) ? new Set([...old].filter((x) => x !== id)) : new Set([...old, id])));
+  const hasAttention = (r: Row) => r.named || now.sections.attention.some((a) => a.id === r.id);
   const bulk = (kind: "dismiss" | "acknowledge") => {
-    const rows = kind === "dismiss" ? tickedRows.filter((r) => r.dismissible) : tickedRows;
-    opMany(rows, kind, tickedRows.length - rows.length);
+    const rows = tickedRows.filter((r) => (kind === "dismiss" ? r.dismissible : hasAttention(r)));
+    opMany(rows, kind, kind === "dismiss" ? tickedRows.length - rows.length : 0);
     setTicked(new Set());
   };
-  const inAttention = tickedRows.some((r) => r.named || now.sections.attention.some((a) => a.id === r.id));
 
   const bulkBar = tickedRows.length > 0 && (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -115,7 +115,7 @@ export function NowScreen({ search, enabled }: { search: NowSearch; enabled: boo
       <Button variant="primary" onClick={() => bulk("dismiss")}>
         完了にする
       </Button>
-      {inAttention && <Button onClick={() => bulk("acknowledge")}>アテンションを解除</Button>}
+      {tickedRows.some(hasAttention) && <Button onClick={() => bulk("acknowledge")}>アテンションを解除</Button>}
       <Button onClick={() => setTicked(new Set())}>選択を解除</Button>
     </div>
   );
