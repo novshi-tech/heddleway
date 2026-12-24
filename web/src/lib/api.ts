@@ -6,6 +6,8 @@ export interface Me {
   user: { id: string; name: string };
   organization: string;
   admin: boolean;
+  /** Whether the deployment accepts tunnel connections (docs/adr/0003), so that it has local services. */
+  tunnel: boolean;
   /** The deployment's features. `enabled`: the user turned it on. `home`: it is where the user starts. */
   features: { name: string; displayName: string; enabled: boolean; home: boolean }[];
 }

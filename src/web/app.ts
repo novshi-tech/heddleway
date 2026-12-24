@@ -1,5 +1,6 @@
 import { organizationName } from "../config";
 import { features } from "../features";
+import { tunnelEnabled } from "../tunnel";
 import { vaultFor } from "../vault";
 import { isAdmin, redirect, session } from "./session";
 
@@ -57,6 +58,7 @@ export async function me(request: Request, env: Env): Promise<Response> {
     user: { id: user.sub, name: user.name },
     organization: organizationName(env),
     admin: isAdmin(env, user),
+    tunnel: tunnelEnabled(env),
     features: await Promise.all(
       features(env).map(async (f) => ({
         name: f.name,

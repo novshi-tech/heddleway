@@ -28,7 +28,7 @@ export const SCREENS: Screen[] = [
 /** What the menu offers this user. The Worker checks every request by itself; this only keeps the menu tidy. */
 export function screensFor(me: Me): Screen[] {
   const topicIndex = me.features.some((f) => f.name === TOPIC_INDEX);
-  return SCREENS.filter((s) => (s.section === "業務" ? topicIndex : s.section === "管理" ? me.admin : true));
+  return SCREENS.filter((s) => (s.path === "/admin/local-services" ? me.admin && me.tunnel : s.section === "業務" ? topicIndex : s.section === "管理" ? me.admin : true));
 }
 
 /** Where `/app` leads: the topic index for members of a list, the connections for everyone else (docs/adr/0011). */

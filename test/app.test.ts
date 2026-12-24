@@ -63,7 +63,7 @@ describe("/ui/api/me", () => {
   it("names the user, the organization and whether they are an admin", async () => {
     const res = await get("/ui/api/me");
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({ user: { id: "user-1", name: "山田 花子" }, organization: "Acme", admin: false, features: [] });
+    expect(await res.json()).toEqual({ user: { id: "user-1", name: "山田 花子" }, organization: "Acme", admin: false, tunnel: true, features: [] });
     expect(await (await get("/ui/api/me", "admin-user")).json()).toMatchObject({ admin: true });
   });
 

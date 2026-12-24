@@ -10,6 +10,7 @@ const ME: Me = {
   user: { id: "user-1", name: "山田 花子" },
   organization: "Acme",
   admin: false,
+  tunnel: true,
   features: [{ name: "topic-index", displayName: "トピック索引", enabled: true, home: true }],
 };
 
@@ -66,6 +67,14 @@ describe("The menu", () => {
     open("/app");
     await screen.findByRole("heading", { name: "接続・連携" });
     expect(links()).toEqual(["接続・連携", "サービス管理", "アプリ管理", "ローカルサービス管理", "プラグイン管理"]);
+  });
+
+  it("leaves out the local services where the deployment takes no tunnel connections", async () => {
+    answer = () => Response.json({ ...ME, admin: true, tunnel: false });
+    open("/app/now");
+    await screen.findByRole("heading", { name: "今やること" });
+    expect(links()).toContain("サービス管理");
+    expect(links()).not.toContain("ローカルサービス管理");
   });
 
   it("opens to show the names, and stays open the next time", async () => {
