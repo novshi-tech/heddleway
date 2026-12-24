@@ -7,13 +7,13 @@ import {
   parseAppDefinition,
   serviceNames,
   type AppDefinition,
-  type AppEntry,
   type AppPort,
+  type ExampleResult,
 } from "../apps";
 import { publicUrl } from "../config";
 import { registryFor } from "../registry";
 import { signToken, verifyToken } from "../tokens";
-import { admin, audit } from "./admin";
+import { admin, audit, type Problem } from "./admin";
 import { masthead } from "./connections";
 import { html, type Html } from "./html";
 import { page } from "./layout";
@@ -103,40 +103,76 @@ async function fetchDocument(clientId: string): Promise<unknown> {
 
 const portKey = (p: AppPort) => `${p.service} ${p.method} ${p.path}`;
 
+export interface AppPreview {
+  definition: AppDefinition;
+  existing: AppDefinition | null;
+  /** Another app holds the name. */
+  conflict: boolean;
+  examples: ExampleResult[];
+  /** What the document says now, signed: approving stores this and not a second fetch. null when it cannot be approved. */
+  approval: string | null;
+}
+
+/** Reads the app's document and compares it with the registration there is. */
+export async function readApp(env: Env, user: Session, clientId: string): Promise<AppPreview | Problem> {
+  let definition: AppDefinition;
+  try {
+    definition = parseAppDefinition(await fetchDocument(clientId), clientId);
+  } catch (e) {
+    if (e instanceof AppDefinitionError) return { problem: e.message, status: 400 };
+    throw e;
+  }
+  const existing = (await getApp(env, definition.name))?.definition ?? null;
+  const conflict = existing !== null && existing.clientId !== clientId;
+  const examples = checkExamples(definition);
+  const blocked = conflict || examples.some((r) => r.expected !== r.actual);
+  const approval = blocked ? null : (await signToken(env.SIGNING_KEY, publicUrl(env), "appdef", user.sub, { definition }, APPROVAL_TTL_SECONDS)).token;
+  return { definition, existing, conflict, examples, approval };
+}
+
+/** Registers the definition the admin saw. */
+export async function approveApp(env: Env, user: Session, approval: string): Promise<Problem | { definition: AppDefinition }> {
+  const claims = await verifyToken<{ definition?: AppDefinition }>(env.SIGNING_KEY, publicUrl(env), "appdef", approval);
+  if (!claims?.definition || claims.sub !== user.sub) return { problem: "承認の有効期限が切れました。再度読み込んでください。", status: 400 };
+  const { definition } = claims;
+  const existing = await getApp(env, definition.name);
+  if (existing && existing.definition.clientId !== definition.clientId) return { problem: `「${definition.name}」は、別のクライアント ID で登録済みです。`, status: 409 };
+  await registryFor(env).putApp({ definition, approvedAt: Date.now(), approvedBy: user.sub });
+  audit(user, existing ? "update_app" : "register_app", definition.name, definition.ports.map(portKey));
+  return { definition };
+}
+
+/** false when there is no such app. */
+export async function removeApp(env: Env, user: Session, name: string): Promise<boolean> {
+  if (!(await registryFor(env).removeApp(name))) return false;
+  audit(user, "delete_app", name);
+  return true;
+}
+
 export async function previewApp(request: Request, env: Env): Promise<Response> {
   if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
   const user = await admin(request, env);
   if (user instanceof Response) return user;
   const clientId = String((await request.formData()).get("client_id") ?? "").trim();
-  let definition: AppDefinition;
-  try {
-    definition = parseAppDefinition(await fetchDocument(clientId), clientId);
-  } catch (e) {
-    if (e instanceof AppDefinitionError) return listing(env, user, false, e.message, 400, clientId);
-    throw e;
-  }
-
-  const existing = await getApp(env, definition.name);
-  const conflict = existing && existing.definition.clientId !== clientId;
-  const results = checkExamples(definition);
+  const read = await readApp(env, user, clientId);
+  if ("problem" in read) return listing(env, user, false, read.problem, read.status, clientId);
+  const { definition, existing, conflict, examples: results, approval } = read;
   const failed = results.filter((r) => r.expected !== r.actual);
-  const before = new Set(existing?.definition.ports.map(portKey) ?? []);
+  const before = new Set(existing?.ports.map(portKey) ?? []);
   const after = new Set(definition.ports.map(portKey));
-  const removed = existing?.definition.ports.filter((p) => !after.has(portKey(p))) ?? [];
+  const removed = existing?.ports.filter((p) => !after.has(portKey(p))) ?? [];
   const mark = existing ? (p: AppPort) => (before.has(portKey(p)) ? "" : "追加") : undefined;
-  const { token } = await signToken(env.SIGNING_KEY, publicUrl(env), "appdef", user.sub, { definition }, APPROVAL_TTL_SECONDS);
-  const blocked = conflict || failed.length > 0;
 
   return page(
     "アプリの確認",
     html`${masthead(env, user)}
 <a class="back" href="/admin/apps">‹ アプリの管理に戻る</a>
 <h1>${existing ? "定義の更新" : "アプリの登録"}: ${definition.displayName} <code>${definition.name}</code></h1>
-${conflict && html`<p class="error" role="alert">同じ名前「${definition.name}」のアプリが、別のクライアント ID(${existing!.definition.clientId})で登録されています。先にそちらの登録を消すか、アプリの名前を変えてもらってください。</p>`}
+${conflict && html`<p class="error" role="alert">同じ名前「${definition.name}」のアプリが、別のクライアント ID(${existing!.clientId})で登録されています。先にそちらの登録を消すか、アプリの名前を変えてもらってください。</p>`}
 <div class="card">
 <p>クライアント ID: <code>${definition.clientId}</code></p>
 <p>同意の画面に出す説明: ${definition.description}</p>
-${existing && existing.definition.description !== definition.description && html`<p class="hint">今の説明: ${existing.definition.description}</p>`}
+${existing && existing.description !== definition.description && html`<p class="hint">今の説明: ${existing.description}</p>`}
 <h2>許可する API</h2>
 <p class="hint">アプリが呼べるのは、次の組み合わせだけです。パスは正規表現で、全体が一致したときだけ許可します。</p>
 ${await portRows(env, definition.ports, mark)}
@@ -152,9 +188,9 @@ ${
 ${failed.length > 0 && html`<p class="error" role="alert">例のとおりにならないものがあります。定義を直してもらってから、読み込み直してください。</p>`}
 </div>
 ${
-  !blocked &&
+  approval &&
   html`<form method="post" action="/admin/apps" class="card">
-<input type="hidden" name="approval" value="${token}">
+<input type="hidden" name="approval" value="${approval}">
 <p>${existing ? "この定義で登録を置き換えます。許可から外れる API は、同意済みの利用者にもすぐ効きます。" : "承認すると、利用者がこのアプリに同意できるようになります。"}この画面の定義をそのまま保存し、あとで文書が書き換わっても登録は変わりません。</p>
 <div class="actions"><button>${existing ? "更新を承認する" : "登録を承認する"}</button><a class="button quiet" href="/admin/apps">やめる</a></div>
 </form>`
@@ -167,17 +203,9 @@ export async function saveApp(request: Request, env: Env): Promise<Response> {
   const user = await admin(request, env);
   if (user instanceof Response) return user;
   const approval = String((await request.formData()).get("approval") ?? "");
-  const claims = await verifyToken<{ definition?: AppDefinition }>(env.SIGNING_KEY, publicUrl(env), "appdef", approval);
-  if (!claims?.definition || claims.sub !== user.sub) return listing(env, user, false, "承認の期限が切れました。もう一度読み込んでください。", 400);
-  const definition = claims.definition;
-  const existing = await getApp(env, definition.name);
-  if (existing && existing.definition.clientId !== definition.clientId) {
-    return listing(env, user, false, `同じ名前「${definition.name}」のアプリが、別のクライアント ID で登録されています。`, 409);
-  }
-  const entry: AppEntry = { definition, approvedAt: Date.now(), approvedBy: user.sub };
-  await registryFor(env).putApp(entry);
-  audit(user, existing ? "update_app" : "register_app", definition.name, definition.ports.map(portKey));
-  return redirect(`/admin/apps?saved=${encodeURIComponent(definition.name)}`);
+  const done = await approveApp(env, user, approval);
+  if ("problem" in done) return listing(env, user, false, done.problem, done.status);
+  return redirect(`/admin/apps?saved=${encodeURIComponent(done.definition.name)}`);
 }
 
 export async function confirmDeleteApp(request: Request, env: Env, name: string): Promise<Response> {
@@ -201,7 +229,6 @@ export async function deleteApp(request: Request, env: Env, name: string): Promi
   if (!sameOrigin(request, env)) return new Response("forbidden", { status: 403 });
   const user = await admin(request, env);
   if (user instanceof Response) return user;
-  if (!(await registryFor(env).removeApp(name))) return new Response("not found", { status: 404 });
-  audit(user, "delete_app", name);
+  if (!(await removeApp(env, user, name))) return new Response("not found", { status: 404 });
   return redirect(`/admin/apps?deleted=${encodeURIComponent(name)}`);
 }

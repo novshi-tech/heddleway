@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
 // 28px on a wide screen, 44px where a finger presses it. 16px text on a phone keeps iOS from zooming in.
@@ -20,3 +20,24 @@ export function Check({ label, className, ...props }: { label: string } & Omit<C
     </label>
   );
 }
+
+/** A field with its name above it, and under it what the name does not say. */
+export function Field({ label, note, children }: { label: string; note?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="mt-3 first:mt-0">
+      <label>
+        <span className="mb-1 block text-xs font-bold">{label}</span>
+        {children}
+      </label>
+      {note && <p className="mt-1 text-xs text-muted">{note}</p>}
+    </div>
+  );
+}
+
+/** Why the form or the box could not do it. */
+export const ErrorText = ({ children }: { children: string }) =>
+  children && (
+    <p role="alert" className="mt-2 text-danger">
+      {children}
+    </p>
+  );

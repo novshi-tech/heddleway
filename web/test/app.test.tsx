@@ -114,12 +114,6 @@ describe("The menu", () => {
 });
 
 describe("A screen", () => {
-  it("that is not built yet links to the page that does the job now", async () => {
-    answer = () => Response.json({ ...ME, admin: true });
-    open("/app/admin/services");
-    expect((await screen.findByRole("link", { name: "現在の画面を開く" })).getAttribute("href")).toBe("/admin/services");
-  });
-
   it("that is not the user's, or does not exist, is not found", async () => {
     for (const path of ["/app/admin/services", "/app/nothing"]) {
       open(path);

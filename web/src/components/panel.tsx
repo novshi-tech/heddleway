@@ -23,7 +23,7 @@ export interface TableColumn<T> {
 }
 
 /** Rows of 32px in a frame. The first column names the row. */
-export function Table<T extends { key: string }>({ label, columns, rows, meta }: { label: string; columns: TableColumn<T>[]; rows: T[]; meta?: (row: T) => ReactNode }) {
+export function Table<T extends { key: string }>({ label, columns, rows, meta, selected }: { label: string; columns: TableColumn<T>[]; rows: T[]; meta?: (row: T) => ReactNode; selected?: string }) {
   const cell = (c: TableColumn<T>) => cn("px-2.5 text-left font-normal", c.wideOnly && "hidden md:table-cell", c.className);
   return (
     <div className="overflow-hidden rounded-lg border">
@@ -39,7 +39,7 @@ export function Table<T extends { key: string }>({ label, columns, rows, meta }:
         </thead>
         <tbody>
           {rows.map((row, r) => (
-            <tr key={row.key} className={cn("h-12 md:h-8 md:border-t", r > 0 && "border-t")}>
+            <tr key={row.key} aria-current={row.key === selected || undefined} className={cn("h-12 md:h-8 md:border-t", r > 0 && "border-t", row.key === selected && "bg-selected")}>
               {columns.map((c, i) => {
                 const Cell = i === 0 ? "th" : "td";
                 return (
@@ -65,6 +65,15 @@ export function RowButton({ label, about, onClick }: { label: string; about: str
   return (
     <button type="button" aria-label={`${about}: ${label}`} onClick={onClick} className="-my-2 h-11 cursor-pointer text-primary underline-offset-2 hover:underline md:my-0 md:h-7">
       {label}
+    </button>
+  );
+}
+
+/** The name of a row that opens it. */
+export function RowName({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="max-w-full cursor-pointer truncate py-1 text-left align-middle text-primary underline-offset-2 hover:underline">
+      {children}
     </button>
   );
 }
