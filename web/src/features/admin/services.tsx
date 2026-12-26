@@ -4,6 +4,7 @@ import { type ReactNode, useState } from "react";
 import { Message } from "@/components/message";
 import { type Ask, ResultLine, useOperations } from "@/components/operations";
 import { Empty, Facts, RowName, Table } from "@/components/panel";
+import { Pane, Screen } from "@/components/screen";
 import { ScreenHeader } from "@/components/screen-header";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogBox, DialogTop } from "@/components/ui/dialog";
@@ -53,7 +54,7 @@ export function ServicesScreen() {
     );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <Screen>
       <ScreenHeader title="サービス管理">
         <Input type="search" aria-label="名称・識別子で検索" placeholder="名称・識別子で検索" value={text} onChange={(e) => setText(e.target.value)} className="order-last w-full md:order-none md:w-56" />
         <Select aria-label="登録元" value={source} onChange={(e) => setSource(e.target.value)} className="hidden md:block">
@@ -76,7 +77,7 @@ export function ServicesScreen() {
       </ScreenHeader>
       <ResultLine text={operations.said} onClose={operations.clear} />
       <div className="flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1 overflow-y-auto p-3">
+        <Pane className="p-3">
           {rows.length === 0 ? (
             <Empty>該当するサービスはありません。</Empty>
           ) : (
@@ -95,9 +96,9 @@ export function ServicesScreen() {
               meta={(s) => [s.service, SOURCE[s.source]].join(" · ")}
             />
           )}
-        </div>
+        </Pane>
         {wide && detail && (
-          <aside aria-label={title} className="flex w-[380px] flex-none flex-col overflow-y-auto border-l">
+          <aside aria-label={title} className="relative flex w-[380px] flex-none flex-col overflow-y-auto border-l">
             <div className="flex flex-none items-center border-b pl-4">
               <h2 className="min-w-0 flex-1 truncate font-bold">{title}</h2>
               <button type="button" aria-label="閉じる" onClick={close} className="grid size-9 cursor-pointer place-items-center text-muted">
@@ -117,7 +118,7 @@ export function ServicesScreen() {
         )}
       </Dialog>
       {operations.confirm}
-    </div>
+    </Screen>
   );
 }
 

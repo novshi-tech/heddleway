@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Message } from "@/components/message";
+import { Pane, Screen } from "@/components/screen";
 import { Button } from "@/components/ui/button";
 import { Check } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
@@ -115,7 +116,13 @@ export function TopicList<T extends Line, S extends string>({ topic, section, on
     return () => removeEventListener("keydown", press);
   });
 
-  if (!wide && topic) return <TopicPane id={topic} back={{ label: back, onClick: () => open(undefined, true) }} onLeave={leave} />;
+  if (!wide && topic) {
+    return (
+      <Pane key={topic}>
+        <TopicPane id={topic} back={{ label: back, onClick: () => open(undefined, true) }} onLeave={leave} />
+      </Pane>
+    );
+  }
 
   const tickedRows = shown.filter((r) => ticked.has(r.id));
   const toggle = (id: string) => setTicked((old) => (old.has(id) ? new Set([...old].filter((x) => x !== id)) : new Set([...old, id])));
@@ -149,9 +156,9 @@ export function TopicList<T extends Line, S extends string>({ topic, section, on
   if (!wide) {
     const now = sections.find((s) => s.id === current)!;
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
+      <Screen>
         {children}
-        <div role="group" aria-label="表示する区分" className="flex gap-2 overflow-x-auto border-b px-3 py-2">
+        <div role="group" aria-label="表示する区分" className="flex flex-none gap-2 overflow-x-auto border-b px-3 py-2">
           {sections.map((s) => (
             <button
               key={s.id}
@@ -167,14 +174,16 @@ export function TopicList<T extends Line, S extends string>({ topic, section, on
             </button>
           ))}
         </div>
-        {bulkBar && <div className="sticky top-0 z-[1] border-b bg-background px-3 py-2">{bulkBar}</div>}
-        {shown.length > 0 ? <ul>{shown.map(rowOf)}</ul> : <Message>{now.empty}</Message>}
-        {now.more}
-      </div>
+        <Pane>
+          {bulkBar && <div className="sticky top-0 z-[1] border-b bg-background px-3 py-2">{bulkBar}</div>}
+          {shown.length > 0 ? <ul>{shown.map(rowOf)}</ul> : <Message>{now.empty}</Message>}
+          {now.more}
+        </Pane>
+      </Screen>
     );
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <Screen>
       {children}
       <div className="flex min-h-0 flex-1">
         {aside}
@@ -189,7 +198,7 @@ export function TopicList<T extends Line, S extends string>({ topic, section, on
               </div>
             )}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <Pane>
             {sections.map((s) => {
               const expanded = !closed.has(s.id);
               return (
@@ -209,13 +218,14 @@ export function TopicList<T extends Line, S extends string>({ topic, section, on
                 </section>
               );
             })}
-          </div>
+          </Pane>
         </section>
-        <section aria-label="トピック詳細" className="min-w-0 flex-1 overflow-y-auto">
-          {selected ? <TopicPane key={selected} id={selected} onLeave={leave} /> : <Message>{empty}</Message>}
-        </section>
+        {/* A topic starts at its top, however far down the last one was read. */}
+        <Pane key={selected} role="region" aria-label="トピック詳細">
+          {selected ? <TopicPane id={selected} onLeave={leave} /> : <Message>{empty}</Message>}
+        </Pane>
       </div>
-    </div>
+    </Screen>
   );
 }
 
@@ -255,8 +265,14 @@ function PhoneRow<T extends Line>({ row, marks, meta, ticked, onTick, onOpen }: 
 }
 
 function WideRow<T extends Line>({ row, marks, columns, grid, selected, ticked, onTick, onOpen }: RowProps<T> & { columns: Column<T>[]; grid: { gridTemplateColumns: string }; selected: boolean }) {
+  const line = useRef<HTMLLIElement>(null);
+  // J and K, and an address that names a topic, can choose one the pane does not show.
+  useEffect(() => {
+    if (selected) line.current?.scrollIntoView?.({ block: "nearest" });
+  }, [selected]);
   return (
-    <li className={cn("flex h-[30px] border-b", selected && "bg-selected")}>
+    // The margin is the height of the section's heading, which stays at the top of the pane.
+    <li ref={line} className={cn("flex h-[30px] scroll-mt-[27px] border-b", selected && "bg-selected")}>
       <Check label={`${row.title}を選択`} checked={ticked} onChange={onTick} className="w-[34px]" />
       <button type="button" aria-current={selected || undefined} onClick={onOpen} title={row.title} style={grid} className="grid min-w-0 flex-1 cursor-pointer items-center gap-x-2.5 pr-3 text-left -outline-offset-2">
         <span className="flex min-w-0 items-center gap-1.5">

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Message } from "@/components/message";
 import { type Ask, ResultLine, useOperations } from "@/components/operations";
 import { Empty, Facts, Panel, RowButton, Table } from "@/components/panel";
+import { Pane, Screen } from "@/components/screen";
 import { ScreenHeader } from "@/components/screen-header";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions, DialogBody, DialogBox, DialogTop } from "@/components/ui/dialog";
@@ -93,7 +94,7 @@ export function ConnectionsScreen({ search }: { search: ConnectionsSearch }) {
   const chosen = data.connections.find((c) => c.id === detail);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <Screen>
       <ScreenHeader title="接続・連携">
         <Input type="search" aria-label="サービスを検索" placeholder="サービスを検索" value={text} onChange={(e) => setText(e.target.value)} className="flex-1 md:w-56 md:flex-none" />
       </ScreenHeader>
@@ -106,7 +107,7 @@ export function ConnectionsScreen({ search }: { search: ConnectionsSearch }) {
           }}
         />
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <Pane>
         <div className="grid items-start gap-x-6 gap-y-5 p-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           {apps.data?.apps.length === 0 && (
             <div className="rounded-lg border bg-surface px-3 py-2.5 lg:col-span-2">
@@ -154,7 +155,7 @@ export function ConnectionsScreen({ search }: { search: ConnectionsSearch }) {
             <AgentPanel />
           </div>
         </div>
-      </div>
+      </Pane>
       <Dialog open={search.add !== undefined} onOpenChange={(open) => !open && go({})}>
         {search.add !== undefined && <AddConnection data={data} service={search.add} onChoose={(service) => go({ add: service })} onAdded={(name) => changed(`${name} を接続しました。`)} />}
       </Dialog>
@@ -187,7 +188,7 @@ export function ConnectionsScreen({ search }: { search: ConnectionsSearch }) {
         )}
       </Dialog>
       {operations.confirm}
-    </div>
+    </Screen>
   );
 }
 

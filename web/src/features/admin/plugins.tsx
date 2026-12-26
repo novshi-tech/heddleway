@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { Message } from "@/components/message";
 import { ResultLine, useOperations } from "@/components/operations";
 import { Facts, RowName, Table } from "@/components/panel";
+import { Pane, Screen } from "@/components/screen";
 import { ScreenHeader } from "@/components/screen-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogActions, DialogBody, DialogBox, DialogTop } from "@/components/ui/dialog";
@@ -25,7 +26,7 @@ export function PluginsScreen() {
   }
   const chosen = data.plugins.find((p) => p.name === detail);
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <Screen>
       <ScreenHeader title="プラグイン管理">
         <Button variant="primary" className="ml-auto" onClick={() => setAdding(true)}>
           <Plus aria-hidden size={14} />
@@ -33,7 +34,7 @@ export function PluginsScreen() {
         </Button>
       </ScreenHeader>
       <ResultLine text={operations.said} onClose={operations.clear} />
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <Pane className="p-3">
         <p className="mb-3 text-muted">すべてのユーザーの「接続・連携」で配布します。</p>
         <Table
           label="プラグイン"
@@ -45,7 +46,7 @@ export function PluginsScreen() {
             { label: "更新日", wideOnly: true, className: "w-28", cell: (p) => <span className="text-muted">{p.uploaded && fullDay(p.uploaded.at)}</span> },
           ]}
         />
-      </div>
+      </Pane>
       <Dialog open={adding} onOpenChange={setAdding}>
         {adding && (
           <DialogBox>
@@ -96,7 +97,7 @@ export function PluginsScreen() {
         )}
       </Dialog>
       {operations.confirm}
-    </div>
+    </Screen>
   );
 }
 

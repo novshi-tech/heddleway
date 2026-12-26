@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Message } from "@/components/message";
+import { Pane, Screen } from "@/components/screen";
 import { ScreenHeader } from "@/components/screen-header";
 import { Button } from "@/components/ui/button";
 import { Check } from "@/components/ui/field";
@@ -40,7 +41,7 @@ export function SuggestionsScreen() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <Screen>
       <ScreenHeader title="提案">
         {open.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 md:ml-2">
@@ -62,7 +63,7 @@ export function SuggestionsScreen() {
           </div>
         )}
       </ScreenHeader>
-      <div className="min-h-0 flex-1 lg:overflow-y-auto">
+      <Pane>
         {accepted.length > 0 && (
           <section aria-label="実行待ち">
             <div className="flex min-h-[34px] items-center gap-1.5 border-b bg-surface px-3 py-1">
@@ -102,8 +103,8 @@ export function SuggestionsScreen() {
           </section>
         )}
         {open.length + accepted.length === 0 && <Message>承認待ちの提案はありません。</Message>}
-      </div>
-    </div>
+      </Pane>
+    </Screen>
   );
 }
 

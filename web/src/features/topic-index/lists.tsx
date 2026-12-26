@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Plus, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Message } from "@/components/message";
+import { Screen } from "@/components/screen";
 import { Refresh, ScreenHeader } from "@/components/screen-header";
 import { Button } from "@/components/ui/button";
 import { InfoDialog } from "@/components/ui/dialog";
@@ -101,19 +102,19 @@ function Team({ info, chosen, search, refetchLists }: { info: Lists; chosen: Lis
 
   if (info.lists.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
+      <Screen>
         {above}
         <Message action={<AddList guides={info.guides} />}>参加中のリストがありません。</Message>
-      </div>
+      </Screen>
     );
   }
   if (!view.sections) {
     if (open.error) throw open.error;
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
+      <Screen>
         {above}
         <Message>読み込んでいます…</Message>
-      </div>
+      </Screen>
     );
   }
   const narrowed = q !== "" || assignee !== "";
@@ -196,7 +197,7 @@ function ListNav({ info, chosen, onChoose }: { info: Lists; chosen: string | und
       </section>
     );
   return (
-    <nav aria-label="リスト" className="flex w-[190px] flex-none flex-col overflow-y-auto border-r pt-1 pb-2">
+    <nav aria-label="リスト" className="relative flex w-[190px] flex-none flex-col overflow-y-auto border-r pt-1 pb-2">
       <ul>
         {item(
           undefined,

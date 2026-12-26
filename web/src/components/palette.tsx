@@ -84,7 +84,7 @@ function Search({ screens, useFind, close }: { screens: Screen[]; useFind: Find;
         onKeyDown={press}
         className="h-12 flex-none border-b bg-background px-4 text-base outline-none placeholder:text-muted"
       />
-      <ul ref={list} id={id} role="listbox" aria-label="候補" className="min-h-0 overflow-y-auto p-1">
+      <ul ref={list} id={id} role="listbox" aria-label="候補" className="relative min-h-0 overflow-y-auto p-1">
         {hits.map((h, i) => (
           <li
             key={h.key}
