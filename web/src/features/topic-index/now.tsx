@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Message } from "@/components/message";
+import { Screen } from "@/components/screen";
 import { Refresh, ScreenHeader } from "@/components/screen-header";
 import { Input, Select } from "@/components/ui/field";
 import { shortWhen } from "@/lib/format";
@@ -93,12 +94,12 @@ export function NowScreen({ search, enabled }: { search: NowSearch; enabled: boo
   );
   if (now.lists.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
+      <Screen>
         {above}
         <Message>
           参加中のリストがありません。<Link to="/lists" className="text-primary">リスト</Link>の「リストを追加」から始めてください。
         </Message>
-      </div>
+      </Screen>
     );
   }
   return (

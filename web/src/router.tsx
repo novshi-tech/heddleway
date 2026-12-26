@@ -52,13 +52,13 @@ function LoadError({ error }: ErrorComponentProps) {
   if (error instanceof SignedOut) {
     const next = router.options.basepath + href;
     return (
-      <div className="flex min-h-dvh">
+      <div className="flex min-h-[80dvh] flex-1">
         <Message action={<a href={`/login?next=${encodeURIComponent(next)}`} className={buttonVariants({ variant: "primary" })}>サインイン</a>}>サインインの有効期限が切れました。</Message>
       </div>
     );
   }
   return (
-    <div className="flex min-h-dvh">
+    <div className="flex min-h-[80dvh] flex-1">
       <Message action={<Button variant="primary" onClick={() => router.invalidate()}>再読み込み</Button>}>データを取得できませんでした。</Message>
     </div>
   );

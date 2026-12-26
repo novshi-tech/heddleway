@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Message } from "@/components/message";
 import { ResultLine, useOperations } from "@/components/operations";
 import { Empty, Facts, RowButton, Table } from "@/components/panel";
+import { Pane, Screen } from "@/components/screen";
 import { ScreenHeader } from "@/components/screen-header";
 import { fullDay, fullWhen } from "@/lib/format";
 import { ADMIN, deleteLocalService, localServicesQuery } from "./api";
@@ -16,10 +17,10 @@ export function LocalServicesScreen() {
     return <Message>読み込んでいます…</Message>;
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <Screen>
       <ScreenHeader title="ローカルサービス管理" />
       <ResultLine text={operations.said} onClose={operations.clear} />
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <Pane className="p-3">
         {data.services.length === 0 ? (
           <Empty>ペアリング済みのローカルサービスはありません。</Empty>
         ) : (
@@ -59,8 +60,8 @@ export function LocalServicesScreen() {
           />
           <p className="mt-2 text-muted">変更するには、設定ファイルの TUNNEL_PAIRING と TUNNEL_CALLBACK を編集してデプロイします。</p>
         </section>
-      </div>
+      </Pane>
       {operations.confirm}
-    </div>
+    </Screen>
   );
 }

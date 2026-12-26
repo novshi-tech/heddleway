@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { Message } from "@/components/message";
 import { ResultLine, useOperations } from "@/components/operations";
 import { Empty, Facts, RowName, Table } from "@/components/panel";
+import { Pane, Screen } from "@/components/screen";
 import { ScreenHeader } from "@/components/screen-header";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions, DialogBody, DialogBox, DialogTop } from "@/components/ui/dialog";
@@ -33,7 +34,7 @@ export function AppsScreen() {
     void operations.changed(`${name} の定義を承認しました。`);
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <Screen>
       <ScreenHeader title="アプリ管理">
         <Button variant="primary" className="ml-auto" onClick={() => setRegistering(true)}>
           <Plus aria-hidden size={14} />
@@ -41,7 +42,7 @@ export function AppsScreen() {
         </Button>
       </ScreenHeader>
       <ResultLine text={operations.said} onClose={operations.clear} />
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <Pane className="p-3">
         <p className="mb-3 text-muted">登録したアプリは、ユーザーが同意すると、承認した API だけをそのユーザーの接続で呼び出せます。</p>
         {data.apps.length === 0 ? (
           <Empty>登録済みのアプリはありません。</Empty>
@@ -59,7 +60,7 @@ export function AppsScreen() {
             meta={(a) => `${servicesOf(a)} · 許可 API ${a.ports.length}`}
           />
         )}
-      </div>
+      </Pane>
       <Dialog open={registering} onOpenChange={setRegistering}>
         {registering && (
           <DialogBox className="w-[min(720px,calc(100vw-24px))]">
@@ -92,7 +93,7 @@ export function AppsScreen() {
         )}
       </Dialog>
       {operations.confirm}
-    </div>
+    </Screen>
   );
 }
 

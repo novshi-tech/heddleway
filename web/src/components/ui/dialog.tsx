@@ -27,7 +27,7 @@ export function DialogTop({ title }: { title: string }) {
   );
 }
 
-export const DialogBody = ({ children }: { children: ReactNode }) => <div className="min-h-0 overflow-y-auto px-4 py-3">{children}</div>;
+export const DialogBody = ({ children }: { children: ReactNode }) => <div className="relative min-h-0 overflow-y-auto px-4 py-3">{children}</div>;
 
 /** The buttons at the end of a box. */
 export const DialogActions = ({ children }: { children: ReactNode }) => <div className="mt-4 flex flex-wrap justify-end gap-2">{children}</div>;

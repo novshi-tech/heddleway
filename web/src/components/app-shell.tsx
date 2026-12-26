@@ -16,9 +16,9 @@ export function AppShell({ me, useFind, children }: { me: Me; useFind: Find; chi
   const [searching, setSearching] = useState(false);
   return (
     <TooltipProvider>
-      <div className="flex min-h-dvh">
+      <div className="flex min-h-dvh md:h-dvh">
         <Sidebar me={me} screens={screens} onSearch={() => setSearching(true)} />
-        <main className="flex min-w-0 flex-1 flex-col lg:h-dvh pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">{children}</main>
+        <main className="relative flex min-w-0 flex-1 flex-col pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:overflow-clip md:pb-0">{children}</main>
         <Tabs me={me} screens={screens} />
         <Palette screens={screens} useFind={useFind} open={searching} onOpenChange={setSearching} />
       </div>
@@ -37,7 +37,7 @@ function Sidebar({ me, screens, onSearch }: { me: Me; screens: Screen[]; onSearc
     setOpen(!open);
   };
   return (
-    <nav aria-label="メイン" className={cn("sticky top-0 hidden h-dvh flex-none flex-col gap-0.5 overflow-y-auto border-r bg-surface px-1.5 py-[7px] md:flex", open ? "w-48" : "w-11")}>
+    <nav aria-label="メイン" className={cn("relative hidden flex-none flex-col gap-0.5 overflow-y-auto border-r bg-surface px-1.5 py-[7px] md:flex", open ? "w-48" : "w-11")}>
       <Tooltip label="メニューを広げる" disabled={open}>
         <button type="button" onClick={toggle} aria-expanded={open} aria-label="メニュー名の表示" className="mb-1 flex h-[30px] cursor-pointer items-center gap-2 px-[3px]">
           <span aria-hidden className="grid size-[25px] flex-none place-items-center rounded-md bg-brand font-bold text-white">H</span>
