@@ -87,7 +87,47 @@ describe("リスト on a wide screen", () => {
     expect([inSection("割当待ち"), inSection("対応中"), inSection("返事待ち"), inSection("完了")]).toEqual([["雨漏りの連絡", "課題の起票"], ["契約更新"], ["見積の返事"], ["請求書の再送"]]);
     expect(nav().getByRole("button", { name: /すべてのリスト\s*4/ }).getAttribute("aria-current")).toBe("true");
     expect(within(nav().getByRole("region", { name: "共有リスト" })).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(nav().getByRole("region", { name: "個人リスト" })).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("leaves out the lists with nothing to do until asked, but not a broken or chosen one", async () => {
+    lists = [list("l1", "営業"), list("l2", "開発", { open: 0, sync: { status: "broken", reason: null, at: null } }), list("l3", "Gmail", { shared: false, open: 0, members: [] }), list("l4", "総務", { open: 0 })];
+    open("/app/lists?list=l4");
+    await screen.findByRole("region", { name: "トピック一覧" });
+    const names = () => nav().getAllByRole("listitem").map((li) => li.querySelector("button")!.title);
+    expect(names()).toEqual(["すべてのリスト", "営業", "開発", "総務"]);
+    await userEvent.click(nav().getByRole("button", { name: "0 件のリストを表示 (1)" }));
+    expect(names()).toEqual(["すべてのリスト", "営業", "開発", "総務", "Gmail"]);
+    await userEvent.click(nav().getByRole("button", { name: "0 件のリストを非表示" }));
+    expect(names()).not.toContain("Gmail");
+  });
+
+  it("keeps the last list, its topic and its search box on the screen until the next one arrives, then changes all at once", async () => {
+    open("/app/lists");
+    await screen.findByRole("button", { name: /請求書の再送/ });
+    await screen.findByRole("heading", { name: "雨漏りの連絡" });
+    const search = screen.getByRole("searchbox");
+    const release: ((path: string) => void)[] = [];
+    vi.stubGlobal("fetch", vi.fn((input: string, init?: RequestInit) => new Promise<Response>((resolve) => release.push((part) => input.includes(part) && resolve(answer(input, init))))));
+    const arrive = (part: string) => release.forEach((r) => r(part));
+    await userEvent.click(nav().getByRole("button", { name: /開発/ }));
+    expect(nav().getByRole("button", { name: /開発/ }).getAttribute("aria-current")).toBe("true");
+    arrive("/topics?");
+    await new Promise((r) => setTimeout(r, 20));
+    // The unfinished ones alone do not change it.
+    expect([inSection("割当待ち"), inSection("完了")]).toEqual([["雨漏りの連絡", "課題の起票"], ["請求書の再送"]]);
+    expect(screen.getByRole("heading", { name: "雨漏りの連絡" })).toBeTruthy();
+    expect(screen.queryByText("読み込んでいます…")).toBeNull();
+    arrive("/topics/done");
+    await waitFor(() => expect(inSection("割当待ち")).toEqual([]));
+    expect(inSection("対応中")).toEqual(["契約更新"]);
+    // The next topic is on its way: the last one stays, out of reach.
+    const last = screen.getByText("雨漏りの連絡", { selector: "h2" }).closest("article")!;
+    expect(last.hasAttribute("inert")).toBe(true);
+    await waitFor(() => expect(release.length).toBeGreaterThan(2));
+    arrive("/threads/t3");
+    expect(await screen.findByRole("heading", { name: "契約更新" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "雨漏りの連絡" })).toBeNull();
+    expect(screen.getByRole("searchbox")).toBe(search);
   });
 
   it("goes to one list, and says how it is read and who its members are", async () => {

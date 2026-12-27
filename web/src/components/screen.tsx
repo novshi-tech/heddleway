@@ -12,4 +12,4 @@ export const Screen = ({ className, ...props }: ComponentProps<"div">) => <div c
  * What scrolls. `relative` keeps absolutely positioned content (`sr-only` text, for one) inside:
  * without it, it counts toward the height of the page.
  */
-export const Pane = ({ className, ...props }: ComponentProps<"div">) => <div className={cn("relative min-w-0 flex-1 md:min-h-0 md:overflow-y-auto", className)} {...props} />;
+export const Pane = ({ className, ...props }: ComponentProps<"div">) => <div data-pane className={cn("relative min-w-0 flex-1 md:min-h-0 md:overflow-y-auto", className)} {...props} />;

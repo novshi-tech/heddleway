@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { Message } from "@/components/message";
+import { LoadingScreen } from "@/components/loading";
 import { ResultLine, useOperations } from "@/components/operations";
 import { Facts, RowName, Table } from "@/components/panel";
 import { Pane, Screen } from "@/components/screen";
@@ -22,7 +22,7 @@ export function PluginsScreen() {
   const [adding, setAdding] = useState(false);
   if (!data) {
     if (error) throw error;
-    return <Message>読み込んでいます…</Message>;
+    return <LoadingScreen title="プラグイン管理" />;
   }
   const chosen = data.plugins.find((p) => p.name === detail);
   return (

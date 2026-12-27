@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { LoadingScreen } from "@/components/loading";
 import { Message } from "@/components/message";
 import { Pane, Screen } from "@/components/screen";
 import { ScreenHeader } from "@/components/screen-header";
@@ -20,7 +21,7 @@ export function SuggestionsScreen() {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   if (!data) {
     if (error) throw error;
-    return <Message>読み込んでいます…</Message>;
+    return <LoadingScreen title="提案" />;
   }
   const { open, accepted, runUrl } = patchSuggestions(data, patches);
   const chosen = open.filter((s) => ticked.has(keyOf(s)));

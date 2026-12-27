@@ -1,15 +1,19 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { AWAITING_NEXT, Loading } from "@/components/loading";
 import { Message } from "@/components/message";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Refused } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { dueDay, fullWhen } from "@/lib/format";
 import { type Entry, type Op, type Suggestion, type Topic, topicQuery } from "./api";
 import { patchTopic, useWrites } from "./writes";
 
 const LABEL: Record<Op, string> = { claim: "担当する", release: "担当を解除", acknowledge: "アテンションを解除", dismiss: "完了にする", reopen: "再開する" };
+
+const titleClass = "px-4 py-2.5 text-[17px] leading-snug font-bold wrap-anywhere md:text-[15px]";
 
 /** The operation to put first: take an unassigned topic, then look at what is addressed to the user, then finish it. */
 function primaryOf(topic: Topic): Op | undefined {
@@ -17,9 +21,19 @@ function primaryOf(topic: Topic): Op | undefined {
   return order.find((op) => topic.actions.includes(op));
 }
 
-/** A topic and what can be done with it. `onLeave`: an operation took it off the list. */
-export function TopicPane({ id, back: to, onLeave }: { id: string; back?: { label: string; onClick: () => void }; onLeave: (id: string) => void }) {
-  const { data, error, refetch } = useQuery(topicQuery(id));
+/**
+ * A topic and what can be done with it. The one before it stays, out of reach, until it arrives.
+ * `title`: what the list already knows. `onLeave`: an operation took it off the list.
+ */
+export function TopicPane({ id, title, back: to, onLeave }: { id: string; title?: string; back?: { label: string; onClick: () => void }; onLeave: (id: string) => void }) {
+  const { data, error, refetch, isPlaceholderData: before } = useQuery({ ...topicQuery(id), placeholderData: keepPreviousData });
+  // A topic starts at its top, however far down the last one was read.
+  const top = useRef<HTMLDivElement>(null);
+  const reading = data?.id ?? id;
+  useLayoutEffect(() => {
+    top.current?.closest("[data-pane]")?.scrollTo?.(0, 0);
+    scrollTo(0, 0);
+  }, [reading]);
   const { patches, op } = useWrites();
   const back = to && (
     <button type="button" onClick={to.onClick} className="flex h-11 cursor-pointer items-center gap-1.5 px-3 text-primary">
@@ -30,12 +44,13 @@ export function TopicPane({ id, back: to, onLeave }: { id: string; back?: { labe
   if (!data) {
     const gone = error instanceof Refused;
     return (
-      <div className="flex flex-1 flex-col">
+      <div ref={top} className="flex flex-1 flex-col">
         {back}
+        {title && !error && <h2 className={titleClass}>{title}</h2>}
         {error ? (
           <Message action={!gone && <Button onClick={() => refetch()}>再読み込み</Button>}>{gone ? "トピックが見つかりません。" : "データを取得できませんでした。"}</Message>
         ) : (
-          <Message>読み込んでいます…</Message>
+          <Loading />
         )}
       </div>
     );
@@ -57,48 +72,50 @@ export function TopicPane({ id, back: to, onLeave }: { id: string; back?: { labe
   const related = topic.linked.filter((l) => !l.same);
 
   return (
-    <article>
+    <div ref={top}>
       {back}
-      <header className="border-b px-4 py-2.5">
-        <h2 className="text-[17px] leading-snug font-bold wrap-anywhere md:text-[15px]">{topic.title}</h2>
-        <dl className="mt-1 mb-2.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
-          {facts.map(([name, value]) => (
-            <div key={name} className="flex min-w-0 gap-1">
-              <dt className="flex-none text-muted">{name}</dt>
-              <dd className={name.endsWith("期限") && topic.due?.state === "overdue" ? "font-semibold text-danger" : "wrap-anywhere"}>{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="flex flex-wrap gap-1.5">
-          {[...topic.actions].sort((a, b) => Number(b === primary) - Number(a === primary)).map((kind) => (
-            <Button key={kind} variant={kind === primary ? "primary" : "secondary"} onClick={() => press(kind)}>
-              {LABEL[kind]}
-            </Button>
-          ))}
-          {topic.agentUrl && (
-            <a href={topic.agentUrl} target="_blank" rel="noopener noreferrer" className={buttonVariants()}>
-              エージェントに依頼
-            </a>
-          )}
-          {topic.source && (
-            <a href={topic.source.url} target="_blank" rel="noopener noreferrer" className={buttonVariants()}>
-              {topic.source.label}
-            </a>
-          )}
-        </div>
-      </header>
-      {topic.suggestions.map((s) => (
-        <TopicSuggestion key={s.suggestionId} suggestion={s} />
-      ))}
-      <Linked title="同じ話題" items={same} />
-      <Linked title="関連するトピック" items={related} />
-      <h3 className="px-4 pt-3 pb-1 text-xs font-bold text-muted">履歴</h3>
-      <ol>
-        {topic.entries.map((e, i) => (
-          <EntryItem key={`${e.at}-${i}`} entry={e} />
+      <article key={topic.id} inert={before} aria-busy={before} className={cn(before && AWAITING_NEXT)}>
+        <header className="border-b px-4 py-2.5">
+          <h2 className="text-[17px] leading-snug font-bold wrap-anywhere md:text-[15px]">{topic.title}</h2>
+          <dl className="mt-1 mb-2.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
+            {facts.map(([name, value]) => (
+              <div key={name} className="flex min-w-0 gap-1">
+                <dt className="flex-none text-muted">{name}</dt>
+                <dd className={name.endsWith("期限") && topic.due?.state === "overdue" ? "font-semibold text-danger" : "wrap-anywhere"}>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="flex flex-wrap gap-1.5">
+            {[...topic.actions].sort((a, b) => Number(b === primary) - Number(a === primary)).map((kind) => (
+              <Button key={kind} variant={kind === primary ? "primary" : "secondary"} onClick={() => press(kind)}>
+                {LABEL[kind]}
+              </Button>
+            ))}
+            {topic.agentUrl && (
+              <a href={topic.agentUrl} target="_blank" rel="noopener noreferrer" className={buttonVariants()}>
+                エージェントに依頼
+              </a>
+            )}
+            {topic.source && (
+              <a href={topic.source.url} target="_blank" rel="noopener noreferrer" className={buttonVariants()}>
+                {topic.source.label}
+              </a>
+            )}
+          </div>
+        </header>
+        {topic.suggestions.map((s) => (
+          <TopicSuggestion key={s.suggestionId} suggestion={s} />
         ))}
-      </ol>
-    </article>
+        <Linked title="同じ話題" items={same} />
+        <Linked title="関連するトピック" items={related} />
+        <h3 className="px-4 pt-3 pb-1 text-xs font-bold text-muted">履歴</h3>
+        <ol>
+          {topic.entries.map((e, i) => (
+            <EntryItem key={`${e.at}-${i}`} entry={e} />
+          ))}
+        </ol>
+      </article>
+    </div>
   );
 }
 

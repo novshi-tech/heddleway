@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Plus, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
+import { Loading, LoadingScreen } from "@/components/loading";
 import { Message } from "@/components/message";
 import { Screen } from "@/components/screen";
 import { Refresh, ScreenHeader } from "@/components/screen-header";
@@ -11,7 +12,7 @@ import { Input, Select } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 import { fullDay, shortWhen } from "@/lib/format";
 import { useDebounced } from "@/lib/use-debounced";
-import { doneQuery, type ListInfo, type Lists, listsQuery, type OpenSection, PAGE, type TeamRow, topicsQuery } from "./api";
+import { doneQuery, type ListInfo, type Lists, listsQuery, type OpenSection, PAGE, type TeamRow, type TopicFilter, topicsQuery } from "./api";
 import { type Column, DueText, TopicList } from "./topic-list";
 import { patchTopics, useWrites } from "./writes";
 
@@ -37,21 +38,43 @@ export function ListsScreen({ search }: { search: ListsSearch }) {
   const lists = useQuery(listsQuery);
   if (!lists.data) {
     if (lists.error) throw lists.error;
-    return <Message>読み込んでいます…</Message>;
+    return <LoadingScreen title="リスト" />;
   }
   // A list the user is no longer a member of, or never was: all of theirs.
   const chosen = lists.data.lists.find((l) => l.id === search.list);
-  return <Team key={chosen?.id ?? ""} info={lists.data} chosen={chosen} search={search} refetchLists={lists.refetch} />;
+  return <Team info={lists.data} chosen={chosen} search={search} refetchLists={lists.refetch} />;
 }
+
+type Asked = TopicFilter & { limit: number };
+const sameAnswer = (a: Asked, b: Asked) => a.list === b.list && a.q === b.q && a.assignee === b.assignee && a.limit === b.limit;
 
 function Team({ info, chosen, search, refetchLists }: { info: Lists; chosen: ListInfo | undefined; search: ListsSearch; refetchLists: () => unknown }) {
   const [text, setText] = useState("");
   const [assignee, setAssignee] = useState("");
   const [limit, setLimit] = useState(PAGE);
-  const q = useDebounced(text.trim());
-  const filter = { list: chosen?.id ?? "", q, assignee };
-  const open = useQuery(topicsQuery(filter, limit));
-  const done = useInfiniteQuery(doneQuery(filter));
+  const paused = useDebounced(text.trim());
+  const q = text.trim() && paused;
+  const list = chosen?.id ?? "";
+  // Another list starts without the narrowing of the last one.
+  const [narrowedList, setNarrowedList] = useState(list);
+  if (narrowedList !== list) {
+    setNarrowedList(list);
+    setText("");
+    setAssignee("");
+    setLimit(PAGE);
+  }
+
+  // What is asked for, and what is on the screen: the last answer stays whole until the next one is there,
+  // unfinished and finished topics together.
+  const asked = { list, q, assignee, limit };
+  const askedOpen = useQuery(topicsQuery(asked, limit));
+  const askedDone = useInfiniteQuery(doneQuery(asked));
+  const [shown, setShown] = useState(asked);
+  const held = !sameAnswer(asked, shown);
+  if (held && askedOpen.data && !askedDone.isPending) setShown(asked);
+  const open = useQuery(topicsQuery(shown, shown.limit));
+  const done = useInfiniteQuery(doneQuery(shown));
+  const shownList = info.lists.find((l) => l.id === shown.list);
   const { patches } = useWrites();
   const navigate = useNavigate();
 
@@ -72,16 +95,18 @@ function Team({ info, chosen, search, refetchLists }: { info: Lists; chosen: Lis
     void open.refetch();
     void done.refetch();
   };
+  const option = (l: ListInfo) => (
+    <option key={l.id} value={l.id}>
+      {l.name} ({l.open})
+    </option>
+  );
   const above = (
     <>
       <ScreenHeader title="リスト">
         <Select aria-label="リスト" value={chosen?.id ?? ""} onChange={(e) => toList(e.target.value || undefined)} className="min-w-0 flex-1 lg:hidden">
           <option value="">すべてのリスト</option>
-          {info.lists.map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.name} ({l.open})
-            </option>
-          ))}
+          {info.lists.filter((l) => !quiet(l) || l === chosen).map(option)}
+          {info.lists.some((l) => quiet(l) && l !== chosen) && <optgroup label="0 件のリスト">{info.lists.filter((l) => quiet(l) && l !== chosen).map(option)}</optgroup>}
         </Select>
         <Input type="search" aria-label="件名・相手で検索" placeholder="件名・相手で検索" value={text} onChange={(e) => setText(e.target.value)} className="order-last w-full md:order-none md:w-56" />
         <Select aria-label="担当者" value={assignee} onChange={(e) => setAssignee(e.target.value)} className="hidden max-w-44 md:block">
@@ -93,10 +118,9 @@ function Team({ info, chosen, search, refetchLists }: { info: Lists; chosen: Lis
             </option>
           ))}
         </Select>
-        <Refresh at={open.data?.at} busy={open.isFetching || done.isFetching} onClick={refresh} />
+        <Refresh at={open.data?.at} busy={askedOpen.isFetching || askedDone.isFetching} onClick={refresh} />
       </ScreenHeader>
       {info.name === "" && <p className="border-b bg-surface px-3 py-2">表示名が未設定です。エージェント(Claude など)に「トピック索引での私の呼び方を〇〇にして」と依頼すると、設定できます。</p>}
-      {chosen && <ListFacts list={chosen} />}
     </>
   );
 
@@ -108,16 +132,16 @@ function Team({ info, chosen, search, refetchLists }: { info: Lists; chosen: Lis
       </Screen>
     );
   }
+  if (askedOpen.error && !askedOpen.data) throw askedOpen.error;
   if (!view.sections) {
-    if (open.error) throw open.error;
     return (
       <Screen>
         {above}
-        <Message>読み込んでいます…</Message>
+        <Loading />
       </Screen>
     );
   }
-  const narrowed = q !== "" || assignee !== "";
+  const narrowed = shown.q !== "" || shown.assignee !== "";
   const { sections: s } = view;
   const next = done.data?.pages.at(-1)?.next;
   const sections = TEAM_SECTIONS.map((x) => {
@@ -133,7 +157,7 @@ function Team({ info, chosen, search, refetchLists }: { info: Lists; chosen: Lis
       return { ...x, empty, rows: view.done, total: `${view.done.length}${next ? "+" : ""}`, more };
     }
     const { rows, total } = s[x.id];
-    return { ...x, empty, rows, total, more: total > rows.length && <More text={`${total} 件中 ${rows.length} 件を表示しています`} label="さらに表示" busy={open.isFetching} onClick={() => setLimit(Math.min(1000, limit + 200))} /> };
+    return { ...x, empty, rows, total, more: total > rows.length && <More text={`${total} 件中 ${rows.length} 件を表示しています`} label="さらに表示" busy={held || open.isFetching} onClick={() => setLimit(Math.min(1000, limit + 200))} /> };
   });
 
   const listName = (r: TeamRow) => info.lists.find((l) => l.id === r.listId)?.name ?? "";
@@ -143,21 +167,24 @@ function Team({ info, chosen, search, refetchLists }: { info: Lists; chosen: Lis
     <TopicList
       topic={search.topic}
       section={search.section}
-      onOpen={(topic, replace) => void navigate({ to: "/lists", search: { ...search, topic }, replace })}
+      onOpen={(topic, replace) => void navigate({ to: "/lists", search: { ...search, topic }, replace, resetScroll: false })}
       onSection={(section) => void navigate({ to: "/lists", search: { list: chosen?.id, section }, replace: true })}
       sections={sections}
+      scope={shown.list}
+      held={held}
       columns={[
-        ...(chosen ? [assignees, { label: "相手", width: "84px", cell: (r: TeamRow) => r.counterparts.join("、") }] : [{ label: "リスト", width: "84px", cell: listName }, assignees]),
+        ...(shownList ? [assignees, { label: "相手", width: "84px", cell: (r: TeamRow) => r.counterparts.join("、") }] : [{ label: "リスト", width: "84px", cell: listName }, assignees]),
         { label: "更新", width: "44px", cell: (r) => shortWhen(r.at) },
         { label: "期限", width: "44px", cell: (r) => (r.done ? null : <DueText due={r.due} />) },
       ]}
-      meta={(r) => [shortWhen(r.at), !chosen && listName(r), r.assignees.length > 0 && `担当 ${r.assignees.join("、")}`, r.counterparts.join("、")].filter(Boolean).join(" · ")}
+      meta={(r) => [shortWhen(r.at), !shownList && listName(r), r.assignees.length > 0 && `担当 ${r.assignees.join("、")}`, r.counterparts.join("、")].filter(Boolean).join(" · ")}
       bulk={[
         { op: "claim", label: "担当する", about: (r) => triage.has(r.id), can: (r) => r.claimable },
         { op: "dismiss", label: "完了にする", about: (r) => r.done === null, can: (r) => r.dismissible },
       ]}
       empty={narrowed ? "該当するトピックはありません。" : "トピックはありません。"}
       aside={<ListNav info={info} chosen={chosen?.id} onChoose={toList} />}
+      heading={shownList ? <ListFacts list={shownList} /> : <AllLists />}
       back="リスト"
     >
       {above}
@@ -179,7 +206,20 @@ function More({ text, label, busy, onClick }: { text: string; label?: string; bu
   );
 }
 
+const EMPTY_KEY = "empty-lists";
+
+/** Nothing to do in it, and nothing wrong with it. */
+const quiet = (l: ListInfo) => l.open === 0 && l.sync?.status !== "broken" && l.sync?.status !== "setup";
+
 function ListNav({ info, chosen, onChoose }: { info: Lists; chosen: string | undefined; onChoose: (list: string | undefined) => void }) {
+  const [all, setAll] = useState(() => localStorage.getItem(EMPTY_KEY) === "1");
+  const hidden = (l: ListInfo) => quiet(l) && l.id !== chosen;
+  const shown = info.lists.filter((l) => all || !hidden(l));
+  const count = info.lists.filter(hidden).length;
+  const toggle = () => {
+    localStorage.setItem(EMPTY_KEY, all ? "0" : "1");
+    setAll(!all);
+  };
   const item = (id: string | undefined, name: string, open: number, trouble = false) => (
     <li key={id ?? ""}>
       <button type="button" aria-current={id === chosen || undefined} onClick={() => onChoose(id)} title={name} className={cn("flex h-[30px] w-full cursor-pointer items-center gap-1.5 px-3 text-left hover:bg-selected", id === chosen && "bg-selected font-bold text-primary")}>
@@ -207,11 +247,16 @@ function ListNav({ info, chosen, onChoose }: { info: Lists; chosen: string | und
       </ul>
       {group(
         "共有リスト",
-        info.lists.filter((l) => l.shared),
+        shown.filter((l) => l.shared),
       )}
       {group(
         "個人リスト",
-        info.lists.filter((l) => !l.shared),
+        shown.filter((l) => !l.shared),
+      )}
+      {count > 0 && (
+        <button type="button" onClick={toggle} className="mt-2 h-7 flex-none cursor-pointer px-3 text-left text-xs text-primary hover:underline">
+          {all ? "0 件のリストを非表示" : `0 件のリストを表示 (${count})`}
+        </button>
       )}
       {info.guides.length > 0 && (
         <div className="px-3 pt-4">
@@ -224,11 +269,20 @@ function ListNav({ info, chosen, onChoose }: { info: Lists; chosen: string | und
 
 const SYNC = { ok: "取り込み中", setup: "準備中", broken: "取り込み停止中", disconnected: "接続解除済み" };
 
+const factsClass = "flex flex-none flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-1.5 text-xs";
+
+/** As tall as the facts of one list, so that the table keeps its place. A phone has the name in its menu. */
+const AllLists = () => (
+  <div className={cn(factsClass, "hidden lg:flex")}>
+    <strong className="text-sm">すべてのリスト</strong>
+  </div>
+);
+
 /** The chosen list: where it comes from, whether it is being read, and who else sees it. */
 function ListFacts({ list }: { list: ListInfo }) {
   const { sync } = list;
   return (
-    <div className="flex flex-none flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-1.5 text-xs">
+    <div className={factsClass}>
       <strong className="text-sm">{list.name}</strong>
       <span className="text-muted">{[list.kindName, sync && SYNC[sync.status], sync?.at && `最終取り込み ${shortWhen(sync.at)}`].filter(Boolean).join(" · ")}</span>
       {list.shared && (

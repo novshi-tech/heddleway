@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
+import { LoadingScreen } from "@/components/loading";
 import { Message } from "@/components/message";
 import { Screen } from "@/components/screen";
 import { Refresh, ScreenHeader } from "@/components/screen-header";
@@ -54,7 +55,7 @@ export function NowScreen({ search, enabled }: { search: NowSearch; enabled: boo
   if (!now) {
     // Without anything kept from before, a failure has nothing to show beside it.
     if (error) throw error;
-    return <Message>読み込んでいます…</Message>;
+    return <LoadingScreen title="今やること" />;
   }
 
   const listName = (r: Row) => now.lists.find((l) => l.id === r.listId)?.name ?? "";
@@ -106,7 +107,7 @@ export function NowScreen({ search, enabled }: { search: NowSearch; enabled: boo
     <TopicList
       topic={search.topic}
       section={search.section}
-      onOpen={(topic, replace) => void navigate({ to: "/now", search: { ...search, topic }, replace })}
+      onOpen={(topic, replace) => void navigate({ to: "/now", search: { ...search, topic }, replace, resetScroll: false })}
       onSection={(section) => void navigate({ to: "/now", search: { section }, replace: true })}
       sections={sections}
       columns={[

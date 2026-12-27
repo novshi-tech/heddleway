@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { Message } from "@/components/message";
+import { LoadingScreen } from "@/components/loading";
 import { type Ask, ResultLine, useOperations } from "@/components/operations";
 import { Empty, Facts, RowName, Table } from "@/components/panel";
 import { Pane, Screen } from "@/components/screen";
@@ -32,7 +32,7 @@ export function ServicesScreen() {
   const [open, setOpen] = useState<Open>(null);
   if (!data) {
     if (error) throw error;
-    return <Message>読み込んでいます…</Message>;
+    return <LoadingScreen title="サービス管理" />;
   }
   const q = text.trim().toLowerCase();
   const rows = data.services

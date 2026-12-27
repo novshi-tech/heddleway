@@ -48,6 +48,8 @@
   --color-danger: var(--danger);
   --color-warning: var(--warning);
   --color-ring: var(--ring);
+  --animate-appear: appear 150ms 300ms both;
+  @keyframes appear { from { opacity: 0; } }
   --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
 }
 @layer base {

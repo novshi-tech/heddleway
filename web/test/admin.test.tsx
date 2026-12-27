@@ -69,6 +69,7 @@ async function open(path: string, heading: string) {
     </QueryClientProvider>,
   );
   await screen.findByRole("heading", { name: heading });
+  await waitFor(() => expect(screen.queryByText("読み込んでいます…")).toBeNull());
 }
 type Scope = { getByRole: typeof screen.getByRole };
 const press = async (name: string | RegExp, scope: Scope = screen) => userEvent.click(scope.getByRole("button", { name }));
