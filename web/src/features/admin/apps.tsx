@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { Message } from "@/components/message";
+import { LoadingScreen } from "@/components/loading";
 import { ResultLine, useOperations } from "@/components/operations";
 import { Empty, Facts, RowName, Table } from "@/components/panel";
 import { Pane, Screen } from "@/components/screen";
@@ -25,7 +25,7 @@ export function AppsScreen() {
   const [registering, setRegistering] = useState(false);
   if (!data) {
     if (error) throw error;
-    return <Message>読み込んでいます…</Message>;
+    return <LoadingScreen title="アプリ管理" />;
   }
   const chosen = data.apps.find((a) => a.name === detail);
   const saved = (name: string) => {

@@ -159,16 +159,14 @@ export function topicsQuery(filter: TopicFilter, limit = PAGE) {
       return last?.list === list ? last.data : undefined;
     },
     initialDataUpdatedAt: 0,
-    // While typing, the last answer stays; another list starts empty.
-    placeholderData: (old: Topics | undefined, query) => (query?.queryKey[2] === list ? old : undefined),
     staleTime: 30_000,
   });
 }
 
-export const doneQuery = (filter: TopicFilter) =>
+export const doneQuery = ({ list, q, assignee }: TopicFilter) =>
   infiniteQueryOptions({
-    queryKey: [FEATURE, "done", filter],
-    queryFn: ({ pageParam }) => api<Done>(`${BASE}/topics/done?${new URLSearchParams({ ...filter, before: pageParam })}`),
+    queryKey: [FEATURE, "done", list, q, assignee],
+    queryFn: ({ pageParam }) => api<Done>(`${BASE}/topics/done?${new URLSearchParams({ list, q, assignee, before: pageParam })}`),
     initialPageParam: "",
     getNextPageParam: (last) => last.next?.before,
     staleTime: 30_000,

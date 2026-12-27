@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Message } from "@/components/message";
+import { LoadingScreen } from "@/components/loading";
 import { ResultLine, useOperations } from "@/components/operations";
 import { Empty, Facts, RowButton, Table } from "@/components/panel";
 import { Pane, Screen } from "@/components/screen";
@@ -14,7 +14,7 @@ export function LocalServicesScreen() {
   const operations = useOperations([ADMIN, "settings"]);
   if (!data) {
     if (error) throw error;
-    return <Message>読み込んでいます…</Message>;
+    return <LoadingScreen title="ローカルサービス管理" />;
   }
   return (
     <Screen>

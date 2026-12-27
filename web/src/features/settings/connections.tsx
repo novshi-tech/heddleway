@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useState } from "react";
-import { Message } from "@/components/message";
+import { LoadingScreen } from "@/components/loading";
 import { type Ask, ResultLine, useOperations } from "@/components/operations";
 import { Empty, Facts, Panel, RowButton, Table } from "@/components/panel";
 import { Pane, Screen } from "@/components/screen";
@@ -72,7 +72,7 @@ export function ConnectionsScreen({ search }: { search: ConnectionsSearch }) {
   const operations = useOperations([SETTINGS, "me"]);
   if (!data) {
     if (error) throw error;
-    return <Message>読み込んでいます…</Message>;
+    return <LoadingScreen title="接続・連携" />;
   }
 
   const go = (next: ConnectionsSearch) => void navigate({ to: "/connections", search: next, replace: true });

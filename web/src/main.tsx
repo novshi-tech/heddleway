@@ -10,7 +10,8 @@ import "./index.css";
 dropOthers();
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: (count, error) => !(error instanceof SignedOut || error instanceof Refused) && count < 2 } },
+  // A screen opened again within half an hour shows what it last had while it reads the new.
+  defaultOptions: { queries: { gcTime: 30 * 60_000, retry: (count, error) => !(error instanceof SignedOut || error instanceof Refused) && count < 2 } },
 });
 const router = makeRouter(queryClient);
 

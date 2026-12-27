@@ -2,6 +2,7 @@ import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createRootRouteWithContext, createRoute, createRouter, type ErrorComponentProps, lazyRouteComponent, Outlet, redirect, type RouterHistory, useLocation, useRouter } from "@tanstack/react-router";
 import { type ReactNode, Suspense, useEffect } from "react";
 import { AppShell } from "@/components/app-shell";
+import { Loading, LoadingScreen } from "@/components/loading";
 import { Message } from "@/components/message";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { meQuery, SignedOut } from "@/lib/api";
@@ -17,7 +18,7 @@ import { type AdminPath, homeOf, type Screen, SCREENS, screensFor } from "@/scre
 const root = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   loader: ({ context }) => context.queryClient.ensureQueryData({ ...meQuery, revalidateIfStale: true }),
   component: Root,
-  pendingComponent: () => <Message>読み込んでいます…</Message>,
+  pendingComponent: Loading,
   errorComponent: LoadError,
   notFoundComponent: NotFound,
 });
@@ -158,7 +159,7 @@ const adminRoute = (path: AdminPath, name: "ServicesScreen" | "AppsScreen" | "Lo
     path,
     component: () => (
       <ScreenFrame screen={screenAt(path)}>
-        <Suspense fallback={<Message>読み込んでいます…</Message>}>
+        <Suspense fallback={<LoadingScreen title={screenAt(path).label} />}>
           <Content />
         </Suspense>
       </ScreenFrame>

@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AWAITING_NEXT } from "@/components/loading";
 import { Message } from "@/components/message";
 import { Pane, Screen } from "@/components/screen";
 import { Button } from "@/components/ui/button";
@@ -63,17 +64,23 @@ export interface TopicListProps<T extends Line, S extends string> {
   /** The line under the title on a phone, after the due date. */
   meta: (row: T) => string;
   bulk: Bulk<T>[];
+  /** What the list is of: another scope starts at the top, with nothing ticked. */
+  scope?: string;
+  /** The rows are the last ones, until those that were asked for arrive. */
+  held?: boolean;
   /** What to say when no section has a row. */
   empty: string;
   /** Left of the table on a wide screen. */
   aside?: ReactNode;
+  /** What the rows are of. On a wide screen it stands beside `aside`, which stays in place when it changes. */
+  heading?: ReactNode;
   /** The screen's name, on the way back from a topic on a phone. */
   back: string;
   /** Everything above the list. */
   children: ReactNode;
 }
 
-export function TopicList<T extends Line, S extends string>({ topic, section, onOpen, onSection, sections, columns, marks, meta, bulk, empty, aside, back, children }: TopicListProps<T, S>) {
+export function TopicList<T extends Line, S extends string>({ topic, section, onOpen, onSection, sections, columns, marks, meta, bulk, scope, held = false, empty, aside, heading, back, children }: TopicListProps<T, S>) {
   const { op, opMany } = useWrites();
   const wide = useWide();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
@@ -81,10 +88,33 @@ export function TopicList<T extends Line, S extends string>({ topic, section, on
 
   const current = section ?? sections.find((s) => s.rows.length > 0)?.id ?? sections[0]!.id;
   const shown = wide ? sections.filter((s) => !closed.has(s.id)).flatMap((s) => s.rows) : (sections.find((s) => s.id === current)?.rows ?? []);
-  const selected = topic ?? (wide ? shown[0]?.id : undefined);
+  // Rows on their way out do not choose a topic: the one beside them stays until the new rows do.
+  const first = shown[0]?.id;
+  const [chosen, setChosen] = useState(topic ?? first);
+  if (!held && chosen !== (topic ?? first)) setChosen(topic ?? first);
+  const selected = topic ?? (wide ? (held ? chosen : first) : undefined);
+  const [of, setOf] = useState(scope);
+  if (of !== scope) {
+    setOf(scope);
+    setTicked(new Set());
+  }
+
+  // One column: a topic takes the place of the list, which comes back where it was left.
+  const list = useRef<HTMLDivElement>(null);
+  const left = useRef({ page: 0, pane: 0 });
+  const reading = !wide && topic !== undefined;
+  useLayoutEffect(() => {
+    if (wide || reading || !(left.current.page || left.current.pane)) return;
+    scrollTo(0, left.current.page);
+    list.current?.scrollTo?.(0, left.current.pane);
+    left.current = { page: 0, pane: 0 };
+  }, [wide, reading]);
 
   // On a wide screen going from topic to topic leaves no trail in the history; on a phone, back returns to the list.
-  const open = (id: string | undefined, replace = wide) => onOpen(id, replace);
+  const open = (id: string | undefined, replace = wide) => {
+    if (!wide && id !== undefined && !reading) left.current = { page: scrollY, pane: list.current?.scrollTop ?? 0 };
+    onOpen(id, replace);
+  };
   const step = (by: 1 | -1) => {
     const next = shown[shown.findIndex((r) => r.id === selected) + by];
     if (next) open(next.id, true);
@@ -118,8 +148,8 @@ export function TopicList<T extends Line, S extends string>({ topic, section, on
 
   if (!wide && topic) {
     return (
-      <Pane key={topic}>
-        <TopicPane id={topic} back={{ label: back, onClick: () => open(undefined, true) }} onLeave={leave} />
+      <Pane key="topic">
+        <TopicPane id={topic} title={shown.find((r) => r.id === topic)?.title} back={{ label: back, onClick: () => open(undefined, true) }} onLeave={leave} />
       </Pane>
     );
   }
@@ -158,6 +188,7 @@ export function TopicList<T extends Line, S extends string>({ topic, section, on
     return (
       <Screen>
         {children}
+        {heading}
         <div role="group" aria-label="表示する区分" className="flex flex-none gap-2 overflow-x-auto border-b px-3 py-2">
           {sections.map((s) => (
             <button
@@ -174,7 +205,7 @@ export function TopicList<T extends Line, S extends string>({ topic, section, on
             </button>
           ))}
         </div>
-        <Pane>
+        <Pane key={`list ${scope}`} ref={list} aria-busy={held} className={cn(held && AWAITING_NEXT)}>
           {bulkBar && <div className="sticky top-0 z-[1] border-b bg-background px-3 py-2">{bulkBar}</div>}
           {shown.length > 0 ? <ul>{shown.map(rowOf)}</ul> : <Message>{now.empty}</Message>}
           {now.more}
@@ -187,43 +218,47 @@ export function TopicList<T extends Line, S extends string>({ topic, section, on
       {children}
       <div className="flex min-h-0 flex-1">
         {aside}
-        <section aria-label="トピック一覧" className={cn("flex min-w-0 flex-col border-r", aside ? "flex-[1.4]" : "flex-[1.15]")}>
-          <div className="flex h-[34px] flex-none items-center border-b pr-3 pl-[34px] text-xs text-muted">
-            {bulkBar || (
-              <div className="grid flex-1 items-center gap-x-2.5" style={grid}>
-                <span>件名</span>
-                {columns.map((c) => (
-                  <span key={c.label}>{c.label}</span>
-                ))}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {heading}
+          <div className="flex min-h-0 flex-1">
+            <section aria-label="トピック一覧" className={cn("flex min-w-0 flex-col border-r", aside ? "flex-[1.4]" : "flex-[1.15]")}>
+              <div className="flex h-[34px] flex-none items-center border-b pr-3 pl-[34px] text-xs text-muted">
+                {bulkBar || (
+                  <div className="grid flex-1 items-center gap-x-2.5" style={grid}>
+                    <span>件名</span>
+                    {columns.map((c) => (
+                      <span key={c.label}>{c.label}</span>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
+              <Pane key={scope} aria-busy={held} className={cn(held && AWAITING_NEXT)}>
+                {sections.map((s) => {
+                  const expanded = !closed.has(s.id);
+                  return (
+                    <section key={s.id} aria-label={s.label}>
+                      <button
+                        type="button"
+                        aria-expanded={expanded}
+                        onClick={() => setClosed((old) => (old.has(s.id) ? new Set([...old].filter((x) => x !== s.id)) : new Set([...old, s.id])))}
+                        className="sticky top-0 z-[1] flex h-[27px] w-full cursor-pointer items-center gap-1.5 border-b bg-surface px-2.5 text-xs font-bold"
+                      >
+                        {expanded ? <ChevronDown aria-hidden size={14} className="text-muted" /> : <ChevronRight aria-hidden size={14} className="text-muted" />}
+                        {s.label}
+                        <span className="font-medium text-muted">{s.total ?? s.rows.length}</span>
+                      </button>
+                      {expanded && <ul>{s.rows.map(rowOf)}</ul>}
+                      {expanded && s.more}
+                    </section>
+                  );
+                })}
+              </Pane>
+            </section>
+            <Pane role="region" aria-label="トピック詳細">
+              {selected ? <TopicPane id={selected} title={shown.find((r) => r.id === selected)?.title} onLeave={leave} /> : <Message>{empty}</Message>}
+            </Pane>
           </div>
-          <Pane>
-            {sections.map((s) => {
-              const expanded = !closed.has(s.id);
-              return (
-                <section key={s.id} aria-label={s.label}>
-                  <button
-                    type="button"
-                    aria-expanded={expanded}
-                    onClick={() => setClosed((old) => (old.has(s.id) ? new Set([...old].filter((x) => x !== s.id)) : new Set([...old, s.id])))}
-                    className="sticky top-0 z-[1] flex h-[27px] w-full cursor-pointer items-center gap-1.5 border-b bg-surface px-2.5 text-xs font-bold"
-                  >
-                    {expanded ? <ChevronDown aria-hidden size={14} className="text-muted" /> : <ChevronRight aria-hidden size={14} className="text-muted" />}
-                    {s.label}
-                    <span className="font-medium text-muted">{s.total ?? s.rows.length}</span>
-                  </button>
-                  {expanded && <ul>{s.rows.map(rowOf)}</ul>}
-                  {expanded && s.more}
-                </section>
-              );
-            })}
-          </Pane>
-        </section>
-        {/* A topic starts at its top, however far down the last one was read. */}
-        <Pane key={selected} role="region" aria-label="トピック詳細">
-          {selected ? <TopicPane id={selected} onLeave={leave} /> : <Message>{empty}</Message>}
-        </Pane>
+        </div>
       </div>
     </Screen>
   );
