@@ -2,7 +2,7 @@ import type { TopicIndexService } from '../../app/service';
 import { onceDirectory, type DirectoryLoader } from '../directory-once';
 import { maintainSources } from '../maintain-scope';
 import { lineReaderIdentity, replaceSharedCredential, syncSharedReaders, type ServiceDataSource, type SpaceMember } from '../../domain';
-import { GatewayAuthError, GatewayError } from '../../ports/gateway';
+import { GatewayAuthError } from '../../ports/gateway';
 import type { ConnectorStateStore } from '../../store/connector-state';
 import type { SyncJob } from '../graph/jobs';
 import type { SourceState } from '../graph/state';
@@ -191,27 +191,26 @@ export class LineSync {
 
   /**
    * 受け口の「対応済み」の印を、リスト宛てのアテンションに反映する（0060）。
-   * 印を読めなくても、メッセージの取り込みは続ける（印の口がまだない受け口もある）
+   * 印の失敗では取り込みを止めず、broken にもしない（印の口がまだない受け口もある）。位置が進まないので、次の見回りでやり直す。
+   * 接続そのものが使えなくなったことは、次の lineEvents の読み取りで分かる
    */
   private async applyMarks(ctx: Ctx, api: LineApi): Promise<void> {
-    let marks;
     try {
-      marks = await api.resolvedMarks();
+      const marks = await api.resolvedMarks();
+      const through = ctx.source.line?.resolvedThrough;
+      const recent = through ? marks.filter((m) => m.resolvedAt >= minus(through, LINE_MARKS_OVERLAP_MINUTES)) : marks;
+      if (recent.length === 0) return;
+      const resolved = await this.deps.service.resolveAtSource(
+        ctx.ds.id,
+        recent.map((m) => ({ from: { channel: 'line' as const, value: m.lineUserId }, sourceRef: lineSourceRef(m.lastInbound.eventId) })),
+      );
+      if (resolved > 0) this.deps.log?.({ msg: 'line_marks_applied', dataSourceId: ctx.ds.id, threads: resolved });
+      const latestMark = recent.reduce((a, m) => (m.resolvedAt > a ? m.resolvedAt : a), through ?? '');
+      if (latestMark !== through) await this.update(ctx, (latest) => ({ line: { after: null, ...latest.line, resolvedThrough: latestMark } }));
     } catch (err) {
-      if (!(err instanceof GatewayError)) throw err;
+      if (err instanceof SyncSuperseded) throw err;
       this.deps.log?.({ msg: 'line_marks_failed', dataSourceId: ctx.ds.id, error: String(err) });
-      return;
     }
-    const through = ctx.source.line?.resolvedThrough;
-    const recent = through ? marks.filter((m) => m.resolvedAt >= minus(through, LINE_MARKS_OVERLAP_MINUTES)) : marks;
-    if (recent.length === 0) return;
-    const resolved = await this.deps.service.resolveAtSource(
-      ctx.ds.id,
-      recent.map((m) => ({ from: { channel: 'line' as const, value: m.lineUserId }, sourceRef: lineSourceRef(m.lastInbound.eventId) })),
-    );
-    if (resolved > 0) this.deps.log?.({ msg: 'line_marks_applied', dataSourceId: ctx.ds.id, threads: resolved });
-    const latestMark = recent.reduce((a, m) => (m.resolvedAt > a ? m.resolvedAt : a), through ?? '');
-    if (latestMark !== through) await this.update(ctx, (latest) => ({ line: { after: null, ...latest.line, resolvedThrough: latestMark } }));
   }
 
   /** 取り込みに使っている接続の口。ゲートウェイで使えなくなっていれば（同意の取り消しなど）空（読者の入れ替えに進む） */

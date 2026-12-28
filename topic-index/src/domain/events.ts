@@ -244,7 +244,7 @@ export const AttentionAcknowledged = z.object({
 });
 
 /**
- * ソースで対応済みになった（0060）。untilSignalId までのリスト宛ての名指しを、読者全員（あとから読者になった人も）について外す。
+ * ソースで対応済みになった（0060）。untilSignalId の送り主から、そこまでに届いたリスト宛ての名指しを、読者全員（あとから読者になった人も）について外す。
  * それより後に届いたシグナルの名指しは残る。アドレスへの名指しと担当は動かさない
  */
 export const AttentionResolvedAtSource = z.object({ threadId: z.string(), untilSignalId: z.string() });

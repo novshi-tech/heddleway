@@ -1,4 +1,4 @@
-import { comparePos, isPending, sameAddress } from './comm';
+import { addressKey, comparePos, isPending, sameAddress } from './comm';
 import type { Directory } from './directory';
 import type { DataSource } from './entities';
 import type { AddressRef } from './events';
@@ -142,12 +142,20 @@ export function listSignalsOf(dir: Directory, t: Thread): (LogPos & { from: Addr
     .map(({ signalId, at, seq, from }) => ({ signalId, at, seq, from }));
 }
 
+/** リスト宛てのシグナルのうち、ソースで対応済みになっていないもの（0060。送り主ごとの位置で比べる） */
+export function unresolvedListSignalsOf(dir: Directory, t: Thread): (LogPos & { from: AddressRef })[] {
+  const resolved = t.attention.listResolved ?? {};
+  return listSignalsOf(dir, t).filter((x) => {
+    const done = resolved[addressKey(x.from)];
+    return !done || comparePos(x, done) > 0;
+  });
+}
+
 /** リスト宛ての名指しが、その読者に残っているか（外した位置とソースで対応済みの位置（0060）より後の、本人以外が送ったリスト宛てのシグナル） */
 export function pendingListSignalsFor(dir: Directory, t: Thread, userId: string): (LogPos & { from: AddressRef })[] {
   const acked = t.attention.listAcks[userId];
-  const resolved = t.attention.listResolved;
-  return listSignalsOf(dir, t).filter(
-    (x) => (!acked || comparePos(x, acked) > 0) && (!resolved || comparePos(x, resolved) > 0) && readerOfAddress(dir, t.dataSourceId, x.from, x.at) !== userId,
+  return unresolvedListSignalsOf(dir, t).filter(
+    (x) => (!acked || comparePos(x, acked) > 0) && readerOfAddress(dir, t.dataSourceId, x.from, x.at) !== userId,
   );
 }
 

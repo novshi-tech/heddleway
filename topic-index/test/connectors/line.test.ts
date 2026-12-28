@@ -415,12 +415,38 @@ describe('H5 H6 LINE の見回り（偽の受け口）', () => {
       expect((await pendingOf())[1]!.readers).toContain('u_eve');
     });
 
-    it('印の口がまだない受け口でも、取り込みは続く', async () => {
-      lines.get('u_bob')!.noMarks = true;
+    it.each([
+      ['印の口がまだない', new GatewayError('bm-next: The field `personConversations` does not exist', 400)],
+      ['印だけ権限がない', new LineNotReadable('bm-next: AUTH_NOT_AUTHORIZED')],
+      ['通信の失敗', new TypeError('network')],
+    ])('印を読めなくても（%s）、取り込みは続き broken にならない。読めるようになれば、その間の印も反映する', async (_name, error) => {
+      lines.get('u_bob')!.marksError = error;
+      store.resolve(CAROL, at(6));
       store.add({ id: 'w3', lineUserId: DAVE, text: 'もう 1 通', at: at(6) });
       await poll(10);
       expect(await state.source(ctx.ds.id)).toMatchObject({ status: 'ok', lastSyncAt: at(10) });
       expect((await threads())[1]!.signalIds).toHaveLength(2);
+      await state.putSource({ ...(await state.source(ctx.ds.id))!, status: 'broken' });
+      await ctx.sync.handle({ kind: 'setup', dataSourceId: ctx.ds.id });
+      expect(await state.source(ctx.ds.id)).toMatchObject({ status: 'ok' });
+      expect((await pendingOf())[0]!.readers).toEqual(everyone);
+      lines.get('u_bob')!.marksError = null;
+      await poll(300);
+      expect((await pendingOf())[0]!.readers).toEqual([]);
+    });
+
+    it('H8 別の相手の未対応のメッセージを対応済みのトピックへ移しても、アテンションは残る。その相手が対応済みになれば外れる', async () => {
+      const [dave] = (await threads()).filter((t) => t.title === '鍵の場所');
+      store.add({ id: 'w3', lineUserId: CAROL, text: '追加の質問', at: at(6) });
+      store.resolve(CAROL, at(7));
+      await poll(10);
+      const [carol] = (await threads()).filter((t) => t.title === '点検の日程');
+      expect((await pendingOf())[0]!.readers).toEqual([]);
+      await ctx.service.moveSignal('u_bob', { signalId: dave!.signalIds[0]!, to: { kind: 'existing', threadId: carol!.id }, reason: 'test' });
+      expect((await pendingOf()).find((t) => t.title === '点検の日程')!.readers).toEqual(everyone);
+      store.resolve(DAVE, at(11));
+      await poll(15);
+      expect((await pendingOf()).find((t) => t.title === '点検の日程')!.readers).toEqual([]);
     });
   });
 });

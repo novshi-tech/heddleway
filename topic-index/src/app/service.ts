@@ -17,6 +17,8 @@ import {
   unresolvedAddresses,
   acknowledgeAttention,
   resolveAtSource,
+  unresolvedListSenders,
+  addressKey,
   type SourceResolution,
   indexKey,
   isStaleProjections,
@@ -370,9 +372,16 @@ export class TopicIndexService {
    */
   async resolveAtSource(dataSourceId: string, marks: readonly { from: AddressRef; sourceRef: string }[]): Promise<number> {
     if (marks.length === 0) return 0;
+    // 開いているスレッドの行だけで当たりを付け、名指しが残る相手の印だけを照会し、書くスレッドだけをシグナルごと読み直して決める
+    const store = this.deps.repo.projections;
+    const req = { dataSourceIds: [dataSourceId], openOnly: true, candidates: false };
+    const { p: open } = await this.scoped(store.listScope ? () => store.listScope!(req) : null);
+    const dir = await this.directory();
+    const senders = unresolvedListSenders(open, dir, dataSourceId);
+    const wanted = marks.filter((m) => senders.has(addressKey(m.from)));
     const resolutions: SourceResolution[] = [];
-    for (let i = 0; i < marks.length; i += RESOLVE_CHUNK) {
-      const part = marks.slice(i, i + RESOLVE_CHUNK);
+    for (let i = 0; i < wanted.length; i += RESOLVE_CHUNK) {
+      const part = wanted.slice(i, i + RESOLVE_CHUNK);
       const keys = part.map((m) => ({ kind: 'sourceRef' as const, value: m.sourceRef }));
       const { p } = await this.workingSet({ dataSourceId, keys, sourceKeys: [], awaiting: false, window: null });
       for (const m of part) {
@@ -381,18 +390,16 @@ export class TopicIndexService {
       }
     }
     if (resolutions.length === 0) return 0;
-    // 開いているスレッドの行だけで当たりを付け、書くスレッドだけをシグナルごと読み直して決める
-    const store = this.deps.repo.projections;
-    const req = { dataSourceIds: [dataSourceId], openOnly: true, candidates: false };
-    const { p: open } = await this.scoped(store.listScope ? () => store.listScope!(req) : null);
-    const threadIds = resolveAtSource(open, await this.directory(), dataSourceId, resolutions).flatMap((e) => (e.type === 'AttentionResolvedAtSource' ? [e.payload.threadId] : []));
+    const threadIds = [
+      ...new Set(resolveAtSource(open, dir, dataSourceId, resolutions).flatMap((e) => (e.type === 'AttentionResolvedAtSource' ? [e.payload.threadId] : []))),
+    ];
     let resolved = 0;
     for (let i = 0; i < threadIds.length; i += RESOLVE_CHUNK) {
       const ids = threadIds.slice(i, i + RESOLVE_CHUNK);
       resolved += await this.run(
         (p, ctx) => {
           const events = resolveAtSource(p, ctx.dir, dataSourceId, resolutions);
-          return { events, result: events.length };
+          return { events, result: new Set(events.map((e) => ('threadId' in e.payload ? e.payload.threadId : ''))).size };
         },
         () => this.threadScope({ threadIds: ids }),
       );

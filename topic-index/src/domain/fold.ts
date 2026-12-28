@@ -126,7 +126,7 @@ function apply(s: Projections, e: DomainEvent, c: Changes): void {
       const t = mustThread(s, p.threadId);
       const until = s.signals[p.untilSignalId];
       if (!until) throw new FoldError(`unknown signal ${p.untilSignalId}`);
-      t.log.push({ seq: e.seq, at: e.at, kind: 'resolved_at_source', untilSignalId: p.untilSignalId, untilAt: until.at, untilSeq: until.seq });
+      t.log.push({ seq: e.seq, at: e.at, kind: 'resolved_at_source', from: until.from, untilSignalId: p.untilSignalId, untilAt: until.at, untilSeq: until.seq });
       recompute(s, t, e.at, c);
       return;
     }

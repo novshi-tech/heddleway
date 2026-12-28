@@ -38,8 +38,8 @@ export class FakeLine implements LineApi {
   readable = true;
   /** ゲートウェイが一時的に落ちている */
   down = false;
-  /** 印の口がまだない受け口 */
-  noMarks = false;
+  /** 印の口だけの失敗（印の口がまだない受け口、権限、通信） */
+  marksError: Error | null = null;
   readonly calls: string[] = [];
 
   constructor(
@@ -71,7 +71,7 @@ export class FakeLine implements LineApi {
   }
 
   async resolvedMarks(): Promise<LineResolvedMark[]> {
-    if (this.noMarks) throw new GatewayError('bm-next: The field `personConversations` does not exist', 400);
+    if (this.marksError) throw this.marksError;
     return [...this.store.resolved].flatMap(([lineUserId, r]) => {
       const last = this.store.lastInbound(lineUserId)!;
       const cursor = FakeLineStore.cursorOf(last);

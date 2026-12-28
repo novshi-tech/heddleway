@@ -10,7 +10,7 @@ import type { AttentionState, CommState, LogPos, Naming, ThreadLogEntry } from '
  * - シグナルの宛先（送り主は除く）が名指しされる。アドレスごとに最後に名指ししたシグナルを持つ。上書きしない（ほかの人の発言で消えない）
  * - 宛先のないシグナルは broadcasts に残す（グループのチャネルならリスト宛て。クエリ層が決める）
  * - 名指しを外す（acknowledged）: そのシグナルまでの名指しを外す。それより後に名指しされれば、また残る。発言しただけでは外れない
- * - ソースで対応済みになった（0060）: そのシグナルまでのリスト宛てを、だれにも残らないようにする
+ * - ソースで対応済みになった（0060）: その送り主のそのシグナルまでのリスト宛てを、だれにも残らないようにする
  * - 担当する・引き継ぐ → その人。手放した → なし
  * - 片付けた・ソースの側で完了した → どの見え方にも数えない（名指しは畳んだまま。開き直せば効く）
  *
@@ -68,8 +68,9 @@ export function deriveComm(entries: readonly ThreadLogEntry[]): CommState {
         break;
       case 'resolved_at_source': {
         const at: LogPos = { signalId: e.untilSignalId!, at: e.untilAt!, seq: e.untilSeq! };
-        const prev = state.attention.listResolved;
-        if (!prev || comparePos(at, prev) > 0) state.attention.listResolved = at;
+        const resolved = (state.attention.listResolved ??= {});
+        const key = addressKey(e.from!);
+        if (!resolved[key] || comparePos(at, resolved[key]) > 0) resolved[key] = at;
         break;
       }
       case 'claimed':
