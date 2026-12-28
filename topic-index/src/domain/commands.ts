@@ -4,7 +4,7 @@ import { DomainError } from './errors';
 import { draft, type AddressRef, type Author, type LinkKind, type DraftEvent, type ThreadChoice } from './events';
 import type { Projections, SignalRecord, Thread } from './projections';
 import { addressKey, comparePos, isPending, sameAddress } from './comm';
-import { isListAddress, isStatefulSource, isTaskSource, linkCandidates, listKindOf, pendingListSignalsFor, readerOfAddress } from './turn';
+import { isListAddress, isOpen, isStatefulSource, isTaskSource, linkCandidates, listKindOf, pendingListSignalsFor, readerOfAddress, unresolvedListSignalsOf } from './turn';
 import { canReadDataSource, type Viewer } from './viewer';
 
 // スタンド（＝ユーザー）が呼ぶ操作の判断部分。状態とコマンドを受けてイベントを返すだけの純関数。
@@ -243,6 +243,37 @@ export function acknowledgeAttention(
       reason: input.reason,
     }),
   ];
+}
+
+/** ソースの「対応済み」の印（0060）: 相手（from）から届いたもののうち、until の位置までが対応済み */
+export interface SourceResolution {
+  from: AddressRef;
+  until: { at: string; seq: number };
+}
+
+/**
+ * ソースの「対応済み」の印を、開いているスレッドのリスト宛ての名指しに反映する（AttentionResolvedAtSource。0060）。
+ * スレッドと送り主ごとに、印の位置までの最後のシグナルで外す。もう反映してあれば何もしない（冪等）
+ */
+export function resolveAtSource(p: Projections, dir: Directory, dataSourceId: string, resolutions: readonly SourceResolution[]): DraftEvent[] {
+  const byFrom = new Map(resolutions.map((r) => [addressKey(r.from), r.until]));
+  const out: DraftEvent[] = [];
+  for (const t of Object.values(p.threads)) {
+    if (t.dataSourceId !== dataSourceId || !isOpen(t)) continue;
+    const last = new Map<string, string>();
+    for (const x of unresolvedListSignalsOf(dir, t)) {
+      const until = byFrom.get(addressKey(x.from));
+      if (until && comparePos(x, until) <= 0) last.set(addressKey(x.from), x.signalId);
+    }
+    for (const untilSignalId of last.values()) out.push(draft('AttentionResolvedAtSource', { threadId: t.id, untilSignalId }));
+  }
+  return out;
+}
+
+/** 開いているスレッドに、対応済みになっていないリスト宛てのシグナルがある送り主（addressKey）。印を照会する相手を絞るため（0060） */
+export function unresolvedListSenders(p: Projections, dir: Directory, dataSourceId: string): Set<string> {
+  const open = Object.values(p.threads).filter((t) => t.dataSourceId === dataSourceId && isOpen(t));
+  return new Set(open.flatMap((t) => unresolvedListSignalsOf(dir, t).map((x) => addressKey(x.from))));
 }
 
 // ---- リンク（ThreadLinked） ----

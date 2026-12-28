@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { EVENTS_QUERY, GatewayLineApi, LineEvent, LineNotReadable, PROBE_QUERY } from '../../src/connectors/line/api';
+import { EVENTS_QUERY, GatewayLineApi, LineEvent, LineNotReadable, MARKS_QUERY, PROBE_QUERY } from '../../src/connectors/line/api';
 import { normalizeLineEvent } from '../../src/connectors/line/normalize';
 import { LINE_SCOPE } from '../../src/connectors/line/scope';
 import { LINE_READERS_MINUTES, LineSync, MAX_PAGES_PER_RUN } from '../../src/connectors/line/sync';
@@ -73,9 +73,9 @@ describe('H5 LINE の読める口（0049 の決定 2）', () => {
   });
 
   it('本体が組み立てるクエリは読み取り（query）だけで、送信の mutation を含まない', () => {
-    for (const q of [PROBE_QUERY, EVENTS_QUERY]) {
+    for (const q of [PROBE_QUERY, EVENTS_QUERY, MARKS_QUERY]) {
       expect(q.startsWith('query ')).toBe(true);
-      expect(q).not.toMatch(/mutation|sendLineMessage/);
+      expect(q).not.toMatch(/mutation|sendLineMessage|resolvePersonConversation/);
     }
   });
 
@@ -93,6 +93,13 @@ describe('H5 LINE の読める口（0049 の決定 2）', () => {
     expect(url.searchParams.get('query')).toBe(EVENTS_QUERY);
     expect(JSON.parse(url.searchParams.get('variables')!)).toEqual({ after: 'c0', since: null, first: LINE_PAGE_SIZE });
     expect(calls[0]!.headers).toMatchObject({ 'graphql-preflight': '1' });
+  });
+
+  it('対応済みの印は、1 対 1 で未対応の残っていない会話だけを返す（0060）', async () => {
+    const c = (raw: object) => ({ to: CAROL, sourceType: 'user', isUnresolved: false, lastInbound: { eventId: 'e1', cursor: 'c1' }, resolution: { at: '2026-11-23T00:00:00Z' }, ...raw });
+    const list = [c({}), c({ to: DAVE, isUnresolved: true, resolution: null }), c({ to: GROUP, sourceType: 'group' }), c({ to: DAVE, lastInbound: null })];
+    const marks = await new GatewayLineApi(async () => Response.json({ data: { personConversations: list } })).resolvedMarks();
+    expect(marks).toEqual([{ lineUserId: CAROL, lastInbound: { eventId: 'e1', cursor: 'c1' }, resolvedAt: T0 }]);
   });
 
   it('認可の失敗は読めない（LineNotReadable。資格情報の問題）、ゲートウェイの同意の問題は GatewayAuthError、ほかは一時的な失敗', async () => {
@@ -341,5 +348,105 @@ describe('H5 H6 LINE の見回り（偽の受け口）', () => {
     expect(await readers()).toEqual(['u_alice', 'u_bob']);
     await ctx.sync.handle({ kind: 'maintain' });
     expect(await state.source(ctx.ds.id)).toMatchObject({ status: 'ok' });
+  });
+
+  describe('対応済みの印（0060）', () => {
+    const pendingOf = async () => {
+      const dir = await ctx.service.directory();
+      return (await threads()).map((t) => ({ title: t.title, readers: attentionOf(dir, t).list?.userIds ?? [] }));
+    };
+    const poll = async (minutes: number) => {
+      ctx.clock.set(at(minutes));
+      await ctx.sync.handle({ kind: 'maintain' });
+    };
+    const everyone = ['u_alice', 'u_bob'];
+
+    beforeEach(async () => {
+      await ctx.sync.handle({ kind: 'setup', dataSourceId: ctx.ds.id });
+      store.add({ id: 'w1', lineUserId: CAROL, text: '点検の日程', at: at(1) });
+      store.add({ id: 'w2', lineUserId: DAVE, text: '鍵の場所', at: at(2) });
+      await poll(5);
+    });
+
+    it('H8 対応済みになった相手のアテンションだけが、読者全員から外れる。担当と完了は変わらず、くり返し読んでも 1 回だけ書く', async () => {
+      expect(await pendingOf()).toEqual([{ title: '点検の日程', readers: everyone }, { title: '鍵の場所', readers: everyone }]);
+      store.resolve(CAROL, at(6));
+      await poll(10);
+      expect(await pendingOf()).toEqual([{ title: '点検の日程', readers: [] }, { title: '鍵の場所', readers: everyone }]);
+      const [t] = await threads();
+      expect(t).toMatchObject({ ownerUserId: null, dismissed: false });
+      const seq = (await ctx.service.state()).lastSeq;
+      await poll(15);
+      expect((await ctx.service.state()).lastSeq).toBe(seq);
+    });
+
+    it('H8 対応済みのあとに届いたメッセージは、またアテンションになる。もう一度対応済みになれば外れる', async () => {
+      store.resolve(CAROL, at(6));
+      await poll(10);
+      store.add({ id: 'w3', lineUserId: CAROL, text: '追加の質問', at: at(11) });
+      await poll(15);
+      expect((await pendingOf())[0]).toEqual({ title: '点検の日程', readers: everyone });
+      store.resolve(CAROL, at(16));
+      await poll(20);
+      expect((await pendingOf())[0]!.readers).toEqual([]);
+    });
+
+    it('H8 印に入っていない受信は、同じ見回りで取り込んでも残る', async () => {
+      store.resolve(CAROL, at(6));
+      const marks = await lines.get('u_bob')!.resolvedMarks();
+      store.add({ id: 'w3', lineUserId: CAROL, text: '追加の質問', at: at(7) });
+      // 受け口で会話の写しが遅れていて、印がまだ前の受信を指している
+      lines.get('u_bob')!.resolvedMarks = async () => marks;
+      await poll(10);
+      expect((await pendingOf())[0]!.readers).toEqual(everyone);
+    });
+
+    it('H8 本人が外しても、印は変わらずほかの読者に残る。あとから読者になった人にも、対応済みのものは残らない', async () => {
+      const [t] = await threads();
+      await ctx.service.acknowledge('u_bob', { threadId: t!.id });
+      await poll(10);
+      expect((await pendingOf())[0]!.readers).toEqual(['u_alice']);
+      expect(store.resolved.size).toBe(0);
+      store.resolve(CAROL, at(11));
+      await poll(15);
+      await ctx.service.changeMaster(null, 'test', (d, c) => addSharedReader(d, c, ctx.ds.id, 'u_eve', lineReaderIdentity(ORG, 'u_eve')));
+      expect(await readers()).toContain('u_eve');
+      expect((await pendingOf())[0]!.readers).toEqual([]);
+      expect((await pendingOf())[1]!.readers).toContain('u_eve');
+    });
+
+    it.each([
+      ['印の口がまだない', new GatewayError('bm-next: The field `personConversations` does not exist', 400)],
+      ['印だけ権限がない', new LineNotReadable('bm-next: AUTH_NOT_AUTHORIZED')],
+      ['通信の失敗', new TypeError('network')],
+    ])('印を読めなくても（%s）、取り込みは続き broken にならない。読めるようになれば、その間の印も反映する', async (_name, error) => {
+      lines.get('u_bob')!.marksError = error;
+      store.resolve(CAROL, at(6));
+      store.add({ id: 'w3', lineUserId: DAVE, text: 'もう 1 通', at: at(6) });
+      await poll(10);
+      expect(await state.source(ctx.ds.id)).toMatchObject({ status: 'ok', lastSyncAt: at(10) });
+      expect((await threads())[1]!.signalIds).toHaveLength(2);
+      await state.putSource({ ...(await state.source(ctx.ds.id))!, status: 'broken' });
+      await ctx.sync.handle({ kind: 'setup', dataSourceId: ctx.ds.id });
+      expect(await state.source(ctx.ds.id)).toMatchObject({ status: 'ok' });
+      expect((await pendingOf())[0]!.readers).toEqual(everyone);
+      lines.get('u_bob')!.marksError = null;
+      await poll(300);
+      expect((await pendingOf())[0]!.readers).toEqual([]);
+    });
+
+    it('H8 別の相手の未対応のメッセージを対応済みのトピックへ移しても、アテンションは残る。その相手が対応済みになれば外れる', async () => {
+      const [dave] = (await threads()).filter((t) => t.title === '鍵の場所');
+      store.add({ id: 'w3', lineUserId: CAROL, text: '追加の質問', at: at(6) });
+      store.resolve(CAROL, at(7));
+      await poll(10);
+      const [carol] = (await threads()).filter((t) => t.title === '点検の日程');
+      expect((await pendingOf())[0]!.readers).toEqual([]);
+      await ctx.service.moveSignal('u_bob', { signalId: dave!.signalIds[0]!, to: { kind: 'existing', threadId: carol!.id }, reason: 'test' });
+      expect((await pendingOf()).find((t) => t.title === '点検の日程')!.readers).toEqual(everyone);
+      store.resolve(DAVE, at(11));
+      await poll(15);
+      expect((await pendingOf()).find((t) => t.title === '点検の日程')!.readers).toEqual([]);
+    });
   });
 });

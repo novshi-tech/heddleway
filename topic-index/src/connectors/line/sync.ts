@@ -6,9 +6,9 @@ import { GatewayAuthError } from '../../ports/gateway';
 import type { ConnectorStateStore } from '../../store/connector-state';
 import type { SyncJob } from '../graph/jobs';
 import type { SourceState } from '../graph/state';
-import { minutesSince, planPoll } from '../google-chat/plan';
+import { minus, minutesSince, planPoll } from '../google-chat/plan';
 import { LINE_PAGE_SIZE, type LineApi } from './api';
-import { normalizeLineEvent, type LineContext } from './normalize';
+import { lineSourceRef, normalizeLineEvent, type LineContext } from './normalize';
 
 // LINE 公式アカウントの取り込み（0049）。原本は受け口（業務システム）が持ち、本体は 5 分ごとの見回り（maintain）で
 // 受け口の差分読み（lineEvents）を前回の endCursor から読む（0041 の決定 1）。購読はないので、キューの仕事は maintain と setup だけ。
@@ -19,6 +19,8 @@ import { normalizeLineEvent, type LineContext } from './normalize';
 export const MAX_PAGES_PER_RUN = 5;
 /** 読者を確かめ直す間隔 */
 export const LINE_READERS_MINUTES = 60;
+/** 対応済みの印を、前回反映した時刻からさかのぼって見直す幅（受け口で印が付くまでの遅れと、次の見回りに回した印の分） */
+export const LINE_MARKS_OVERLAP_MINUTES = 60;
 
 export interface LineSyncDeps {
   service: TopicIndexService;
@@ -180,10 +182,35 @@ export class LineSync {
       await this.update(ctx, (latest) => ({ line: { ...latest.line, after: cursor } }));
       if (!r.hasMore) {
         await this.update(ctx, () => ({ lastSyncAt: startedAt }));
-        return;
+        // 印は受信に追いついてから反映する（まだ取り込んでいない受信の印を取りこぼさない）
+        return this.applyMarks(ctx, api);
       }
     }
     this.deps.log?.({ msg: 'line_paged_out', dataSourceId: ctx.ds.id });
+  }
+
+  /**
+   * 受け口の「対応済み」の印を、リスト宛てのアテンションに反映する（0060）。
+   * 印の失敗では取り込みを止めず、broken にもしない（印の口がまだない受け口もある）。位置が進まないので、次の見回りでやり直す。
+   * 接続そのものが使えなくなったことは、次の lineEvents の読み取りで分かる
+   */
+  private async applyMarks(ctx: Ctx, api: LineApi): Promise<void> {
+    try {
+      const marks = await api.resolvedMarks();
+      const through = ctx.source.line?.resolvedThrough;
+      const recent = through ? marks.filter((m) => m.resolvedAt >= minus(through, LINE_MARKS_OVERLAP_MINUTES)) : marks;
+      if (recent.length === 0) return;
+      const resolved = await this.deps.service.resolveAtSource(
+        ctx.ds.id,
+        recent.map((m) => ({ from: { channel: 'line' as const, value: m.lineUserId }, sourceRef: lineSourceRef(m.lastInbound.eventId) })),
+      );
+      if (resolved > 0) this.deps.log?.({ msg: 'line_marks_applied', dataSourceId: ctx.ds.id, threads: resolved });
+      const latestMark = recent.reduce((a, m) => (m.resolvedAt > a ? m.resolvedAt : a), through ?? '');
+      if (latestMark !== through) await this.update(ctx, (latest) => ({ line: { after: null, ...latest.line, resolvedThrough: latestMark } }));
+    } catch (err) {
+      if (err instanceof SyncSuperseded) throw err;
+      this.deps.log?.({ msg: 'line_marks_failed', dataSourceId: ctx.ds.id, error: String(err) });
+    }
   }
 
   /** 取り込みに使っている接続の口。ゲートウェイで使えなくなっていれば（同意の取り消しなど）空（読者の入れ替えに進む） */

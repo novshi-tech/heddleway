@@ -15,6 +15,7 @@ import {
   selectThreadScope,
   selectWorkingSet,
   threadingRequest,
+  type AddressRef,
   type WorkingSetRequest,
 } from '../../src/domain';
 import { drizzle } from 'drizzle-orm/d1';
@@ -222,5 +223,46 @@ describe('H1 冷えた isolate の確かめが空回りしていない（0047）
   it('送信の記録とメモが、どこかのシナリオで実際に走った', () => {
     expect(ranAcross).toContain('recordSent');
     expect(ranAcross).toContain('addNote');
+  });
+});
+
+describe.each(listScenarios())('H1 H8 ソースの対応済みの印の反映（0060）も、D1 で投影の全件を読まず、作り直した投影と同じになる（%s）', (name) => {
+  it('リスト宛ての名指しが残るスレッドにだけ書き、くり返しても増えない', async () => {
+    const { d1, close } = await localD1Raw();
+    try {
+      const run = await runScenario(loadScenario(name), { repo: d1Repo(drizzle(d1) as Db) });
+      const full: string[] = [];
+      const cold = new Proxy(d1, {
+        get(target, prop) {
+          const value = Reflect.get(target, prop, target) as unknown;
+          if (prop === 'prepare')
+            return (query: string) => {
+              if (/^\s*select\b[^]*\bfrom\s+"?(threads|signals)"?(?![_\w])(?![^]*\bwhere\b)/i.test(query)) full.push(query);
+              return target.prepare(query);
+            };
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      }) as D1Database;
+      const service = new TopicIndexService({ ...run.service.deps, repo: d1Repo(drizzle(cold) as Db) });
+      const before = fold(await run.repo.events.read());
+      const byDs = new Map<string, Map<string, { from: AddressRef; sourceRef: string }>>();
+      for (const s of Object.values(before.signals).sort((a, b) => a.seq - b.seq)) {
+        const marks = byDs.get(s.dataSourceId) ?? new Map();
+        byDs.set(s.dataSourceId, marks.set(`${s.from.channel}:${s.from.value}`, { from: s.from, sourceRef: s.sourceRef }));
+      }
+      for (const [ds, marks] of byDs) {
+        await service.resolveAtSource(ds, [...marks.values()]);
+        expect(await service.resolveAtSource(ds, [...marks.values()])).toBe(0);
+      }
+      expect(full).toEqual([]);
+      const events = await run.repo.events.read();
+      const saved = await d1Repo(drizzle(cold) as Db).projections.load();
+      const want = fold(events);
+      expect(saved!.lastSeq).toBe(want.lastSeq);
+      for (const id of Object.keys(want.threads)) expect(saved!.threads[id], id).toEqual(want.threads[id]);
+      for (const id of Object.keys(want.signals)) expect(saved!.signals[id], id).toEqual(want.signals[id]);
+    } finally {
+      await close();
+    }
   });
 });

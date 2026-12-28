@@ -106,6 +106,8 @@ function logEntry(dir: Directory, p: Projections, t: Thread, l: Thread['log'][nu
       return `${head('担当', l.kind)}${l.userId ? `→ ${esc(n.user(l.userId))}` : '手放した'} ${esc(l.reason ?? '')}</li>`;
     case 'acknowledged':
       return `${head('名指しを外した', l.kind)}${esc(n.user(l.actorUserId ?? ''))}: ${[...(l.addresses ?? []).map((r) => esc(r.value)), ...(l.list ? ['リスト宛て'] : [])].join(', ')}（${esc(l.untilSignalId)} まで） ${esc(l.reason ?? '')}</li>`;
+    case 'resolved_at_source':
+      return `${head('ソースで対応済み', l.kind)}（${esc(l.untilSignalId)} まで）</li>`;
     case 'linked':
     case 'unlinked':
       return `${head(l.kind === 'linked' ? '結んだ' : '外した', l.kind)}${esc(n.thread(l.otherThreadId!))} [${esc(l.route)}] ${esc(l.reason ?? '')}</li>`;

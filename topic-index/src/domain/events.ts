@@ -244,6 +244,12 @@ export const AttentionAcknowledged = z.object({
 });
 
 /**
+ * ソースで対応済みになった（0060）。untilSignalId の送り主から、そこまでに届いたリスト宛ての名指しを、読者全員（あとから読者になった人も）について外す。
+ * それより後に届いたシグナルの名指しは残る。アドレスへの名指しと担当は動かさない
+ */
+export const AttentionResolvedAtSource = z.object({ threadId: z.string(), untilSignalId: z.string() });
+
+/**
  * スレッドの件名を変える（0050 の決定 4）。人とエージェントの操作。状態を持つソースの写しの件名は変えない（ソースが正）。
  * 共有リストのスレッドでは、メンバー全員の表示が変わる
  */
@@ -310,6 +316,7 @@ export const EventPayloads = {
   OutboundRecorded,
   ReplyOverdue,
   AttentionAcknowledged,
+  AttentionResolvedAtSource,
   ThreadSuggested,
   SuggestionResolved,
 } as const;

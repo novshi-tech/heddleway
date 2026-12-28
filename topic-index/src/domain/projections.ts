@@ -30,6 +30,11 @@ export interface AttentionState {
   broadcasts: (LogPos & { from: AddressRef })[];
   /** リスト宛ての名指しを外した位置（User ごと） */
   listAcks: Record<string, LogPos>;
+  /**
+   * ソースで対応済みになった位置（0060）。送り主のアドレスのキー（addressKey）ごと。その送り主からここまでに届いたリスト宛ての名指しは、
+   * だれにも残らない（ほかの送り主のシグナルが移し替えで入ってきても消さない）。印を受けたことがなければ無い
+   */
+  listResolved?: Record<string, LogPos>;
 }
 
 /** 通信状態。綴じたシグナルのアドレス・担当する操作・名指しを外す操作・片付けだけから導出される（comm.ts） */
@@ -53,7 +58,7 @@ export interface CommState {
   closedAtSourceAt: string | null;
 }
 
-/** signal = データソースのシグナル、note = メモ（ThreadNoted。名指しを作らない。0039）、mirrored = 状態の写し、acknowledged = 名指しを外した */
+/** signal = データソースのシグナル、note = メモ（ThreadNoted。名指しを作らない。0039）、mirrored = 状態の写し、acknowledged = 名指しを外した、resolved_at_source = ソースで対応済みになった（0060） */
 export type ThreadLogKind =
   | 'signal'
   | 'note'
@@ -65,7 +70,8 @@ export type ThreadLogKind =
   | 'unlinked'
   | 'mirrored'
   | 'overdue'
-  | 'acknowledged';
+  | 'acknowledged'
+  | 'resolved_at_source';
 
 /** スレッドに綴じたもの（シグナルと、人とスタンドの操作。メモも操作の 1 つ）。通信状態の導出とタイムラインの入力 */
 export interface ThreadLogEntry {
@@ -73,7 +79,7 @@ export interface ThreadLogEntry {
   at: string;
   kind: ThreadLogKind;
   signalId?: string;
-  /** signal: 送り主と宛先 */
+  /** signal: 送り主と宛先。resolved_at_source: 対応済みになった送り主 */
   from?: AddressRef;
   to?: AddressRef[];
   /** signal: グループの会話のシグナル（Anchors.conversationGroup。0044）。リスト宛ての判定に使う */
@@ -102,7 +108,7 @@ export interface ThreadLogEntry {
   addresses?: AddressRef[];
   list?: boolean;
   untilSignalId?: string;
-  /** acknowledged: 外した位置（外したときのシグナルの時刻と seq。あとでシグナルを移し替えても位置は変わらない） */
+  /** acknowledged・resolved_at_source: 外した位置（外したときのシグナルの時刻と seq。あとでシグナルを移し替えても位置は変わらない） */
   untilAt?: string;
   untilSeq?: number;
 }
