@@ -121,6 +121,15 @@ function apply(s: Projections, e: DomainEvent, c: Changes): void {
       recompute(s, t, e.at, c);
       return;
     }
+    case 'AttentionResolvedAtSource': {
+      const p = e.payload;
+      const t = mustThread(s, p.threadId);
+      const until = s.signals[p.untilSignalId];
+      if (!until) throw new FoldError(`unknown signal ${p.untilSignalId}`);
+      t.log.push({ seq: e.seq, at: e.at, kind: 'resolved_at_source', untilSignalId: p.untilSignalId, untilAt: until.at, untilSeq: until.seq });
+      recompute(s, t, e.at, c);
+      return;
+    }
     case 'ThreadSuggested': {
       // 提案は本人にだけ見せる下書き。経過・更新時刻・担当・名指しは動かさない（0056）
       const p = e.payload;

@@ -16,6 +16,9 @@ import {
   unbindContact,
   unresolvedAddresses,
   acknowledgeAttention,
+  resolveAtSource,
+  type SourceResolution,
+  indexKey,
   isStaleProjections,
   isAwaiting,
   closedAt,
@@ -135,6 +138,8 @@ export type MirrorResult =
   | { status: 'no_thread'; threadKey: string };
 
 const MAX_RETRIES = 3;
+/** ソースの対応済みの印を反映するとき、1 回の照会で扱う印の数と、1 回の書き込みで扱うスレッドの数（0060） */
+const RESOLVE_CHUNK = 20;
 
 /** マスタ（凍ったもの）ごとの Directory。版が変わればストアが別のマスタを返すので、古いものは参照が切れて消える */
 const directories = new WeakMap<Seed, Directory>();
@@ -357,6 +362,42 @@ export class TopicIndexService {
       if (r.status === 'mirrored') closed++;
     }
     return closed;
+  }
+
+  /**
+   * ソースの「対応済み」の印を、リスト宛ての名指しに反映する（0060）。sourceRef は、対応済みになった最後の受信。
+   * まだ取り込んでいない受信の印は飛ばす（呼び手が次の見回りでもう一度渡す）。反映したスレッドの数を返す
+   */
+  async resolveAtSource(dataSourceId: string, marks: readonly { from: AddressRef; sourceRef: string }[]): Promise<number> {
+    if (marks.length === 0) return 0;
+    const resolutions: SourceResolution[] = [];
+    for (let i = 0; i < marks.length; i += RESOLVE_CHUNK) {
+      const part = marks.slice(i, i + RESOLVE_CHUNK);
+      const keys = part.map((m) => ({ kind: 'sourceRef' as const, value: m.sourceRef }));
+      const { p } = await this.workingSet({ dataSourceId, keys, sourceKeys: [], awaiting: false, window: null });
+      for (const m of part) {
+        const s = p.signals[p.index.sourceRefs[indexKey(dataSourceId, m.sourceRef)] ?? ''];
+        if (s) resolutions.push({ from: m.from, until: { at: s.at, seq: s.seq } });
+      }
+    }
+    if (resolutions.length === 0) return 0;
+    // 開いているスレッドの行だけで当たりを付け、書くスレッドだけをシグナルごと読み直して決める
+    const store = this.deps.repo.projections;
+    const req = { dataSourceIds: [dataSourceId], openOnly: true, candidates: false };
+    const { p: open } = await this.scoped(store.listScope ? () => store.listScope!(req) : null);
+    const threadIds = resolveAtSource(open, await this.directory(), dataSourceId, resolutions).flatMap((e) => (e.type === 'AttentionResolvedAtSource' ? [e.payload.threadId] : []));
+    let resolved = 0;
+    for (let i = 0; i < threadIds.length; i += RESOLVE_CHUNK) {
+      const ids = threadIds.slice(i, i + RESOLVE_CHUNK);
+      resolved += await this.run(
+        (p, ctx) => {
+          const events = resolveAtSource(p, ctx.dir, dataSourceId, resolutions);
+          return { events, result: events.length };
+        },
+        () => this.threadScope({ threadIds: ids }),
+      );
+    }
+    return resolved;
   }
 
   // ---- 定期処理（Cron） ----
@@ -990,6 +1031,8 @@ function entryText(e: TimelineEntry, userName: (id: string | null | undefined) =
       return e.userId ? (e.userId === e.actorUserId ? `${by}担当した` : `${by}${userName(e.userId)}を担当にした`) : `${by}担当を外した`;
     case 'acknowledged':
       return `${by}アテンションを解除した`;
+    case 'resolved_at_source':
+      return 'リストの元のサービスで対応済みになった';
     case 'dismissed':
       return `${by}完了にした${e.reason ? `(${e.reason})` : ''}`;
     case 'reopened':

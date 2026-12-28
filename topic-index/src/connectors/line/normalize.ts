@@ -64,10 +64,15 @@ export function normalizeLineEvent(ctx: LineContext, e: LineEvent): Normalized {
         conversationId: conversation,
         conversationGroup: group !== null,
       },
-      sourceRef: `line:${e.id}`,
+      sourceRef: lineSourceRef(e.id),
       occurredAt: e.occurredAt,
     },
   };
+}
+
+/** 受け口のイベントの重複排除のキー。対応済みの印（0060）を、取り込んだシグナルに対応させるのにも使う */
+export function lineSourceRef(eventId: string): string {
+  return `line:${eventId}`;
 }
 
 function bodyOf(e: LineEvent): string {

@@ -120,6 +120,18 @@ describe('fold', () => {
     expect(view(log.state(), 't1').log.at(-1)).toMatchObject({ kind: 'acknowledged', untilSignalId: 's2', list: false, actorUserId: 'u_alice' });
   });
 
+  it('H1 ソースで対応済みになると、そこまでのリスト宛ての名指しが読者全員から外れる。後の受信はまた残る（0060）', () => {
+    const log = new EventLog();
+    log.push([observed('s1'), intoNew('s1', 't1')], T0);
+    log.push([draft('AttentionResolvedAtSource', { threadId: 't1', untilSignalId: 's1' })], T1);
+    expect(view(log.state(), 't1').attention.list).toBeNull();
+    expect(view(log.state(), 't1')).toMatchObject({ assignee: null, triage: true, dismissed: false });
+    expect(view(log.state(), 't1').log.at(-1)).toMatchObject({ kind: 'resolved_at_source', untilSignalId: 's1' });
+    log.push([observed('s2'), into('s2', 't1')], T2);
+    expect(view(log.state(), 't1').attention.list).toEqual({ userIds: ['u_alice', 'u_bob'], signalId: 's2', at: T2 });
+    expect(isStaleProjections(log.state())).toBe(false);
+  });
+
   it('H1 古いイベントの needsResponse は読まない（0038）', () => {
     const log = new EventLog();
     log.push([observed('s1'), intoNew('s1', 't1', false)], T0);

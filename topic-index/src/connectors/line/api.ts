@@ -50,6 +50,28 @@ export const PROBE_QUERY = 'query TopicIndexLineProbe { myOrganization { id name
 /** 差分読み（0049 の決定 2）。after がなければ since（つないだ時刻）から */
 export const EVENTS_QUERY = `query TopicIndexLineEvents($after: String, $since: DateTime, $first: Int) { lineEvents(after: $after, since: $since, first: $first) { events { ${EVENT_FIELDS} } endCursor hasMore } }`;
 
+/** 印を読む会話の数の上限（受け口の上限と同じ）。相手から最後に届いた順 */
+export const LINE_MARKS_LIMIT = 500;
+
+/** 会話ごとの「対応済み」の印（0060）。相手の名前と本文は読まない */
+export const MARKS_QUERY = 'query TopicIndexLineMarks($first: Int) { personConversations(receivedOnly: true, first: $first) { to sourceType isUnresolved lastInbound { eventId cursor } resolution { at } } }';
+
+const Conversation = z.object({
+  to: z.string().nullish(),
+  sourceType: z.string(),
+  isUnresolved: z.boolean(),
+  lastInbound: z.object({ eventId: z.string(), cursor: z.string() }).nullish(),
+  resolution: z.object({ at: z.string() }).nullish(),
+});
+
+/** 対応済みの会話（1 対 1）。lastInbound までに届いたものは全部対応済み */
+export interface LineResolvedMark {
+  lineUserId: string;
+  lastInbound: { eventId: string; cursor: string };
+  /** 対応した時刻 */
+  resolvedAt: string;
+}
+
 export interface LineOrganization {
   id: string;
   name: string;
@@ -66,6 +88,8 @@ export interface LineApi {
   probe(): Promise<LineOrganization>;
   /** 保存の順のイベントの 1 ページ */
   events(opts: { after: string | null; since: string; first?: number }): Promise<LineEventsResult>;
+  /** 対応済みになっている 1 対 1 の会話（0060） */
+  resolvedMarks(): Promise<LineResolvedMark[]>;
 }
 
 /**
@@ -103,6 +127,17 @@ export class GatewayLineApi implements LineApi {
     if (!page.success) throw new GatewayError('bm-next: lineEvents の形が想定外', 502);
     const events = page.data.events.map((raw) => LineEvent.safeParse(raw)).flatMap((e) => (e.success ? [e.data] : []));
     return { events, endCursor: page.data.endCursor ?? null, hasMore: page.data.hasMore };
+  }
+
+  async resolvedMarks(): Promise<LineResolvedMark[]> {
+    const data = await this.query(MARKS_QUERY, { first: LINE_MARKS_LIMIT });
+    const list = z.array(Conversation).safeParse(data.personConversations);
+    if (!list.success) throw new GatewayError('bm-next: personConversations の形が想定外', 502);
+    return list.data.flatMap((c) =>
+      c.sourceType === 'user' && c.to && !c.isUnresolved && c.lastInbound && c.resolution
+        ? [{ lineUserId: c.to, lastInbound: c.lastInbound, resolvedAt: new Date(c.resolution.at).toISOString() }]
+        : [],
+    );
   }
 
   private async query(query: string, variables: Record<string, unknown>): Promise<Record<string, unknown>> {

@@ -142,10 +142,13 @@ export function listSignalsOf(dir: Directory, t: Thread): (LogPos & { from: Addr
     .map(({ signalId, at, seq, from }) => ({ signalId, at, seq, from }));
 }
 
-/** リスト宛ての名指しが、その読者に残っているか（外した位置より後の、本人以外が送ったリスト宛てのシグナル） */
+/** リスト宛ての名指しが、その読者に残っているか（外した位置とソースで対応済みの位置（0060）より後の、本人以外が送ったリスト宛てのシグナル） */
 export function pendingListSignalsFor(dir: Directory, t: Thread, userId: string): (LogPos & { from: AddressRef })[] {
   const acked = t.attention.listAcks[userId];
-  return listSignalsOf(dir, t).filter((x) => (!acked || comparePos(x, acked) > 0) && readerOfAddress(dir, t.dataSourceId, x.from, x.at) !== userId);
+  const resolved = t.attention.listResolved;
+  return listSignalsOf(dir, t).filter(
+    (x) => (!acked || comparePos(x, acked) > 0) && (!resolved || comparePos(x, resolved) > 0) && readerOfAddress(dir, t.dataSourceId, x.from, x.at) !== userId,
+  );
 }
 
 export function attentionOf(dir: Directory, t: Thread): Attention {

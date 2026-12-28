@@ -165,6 +165,8 @@ export interface LineCursor {
   after: string | null;
   /** 読者を最後に確かめ直した時刻（0042 の決定 4 と同じ） */
   readersSyncedAt?: string;
+  /** 反映した「対応済み」の印のうち、いちばん新しい対応の時刻（0060）。まだなければ、読める印を全部見る */
+  resolvedThrough?: string;
   /** つないだ（つなぎ直した）直後の取り込みの仕事を積んだ時刻 */
   setupAt?: string | null;
 }

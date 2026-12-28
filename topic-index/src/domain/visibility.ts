@@ -454,6 +454,7 @@ export function getThreadView(
         entry.list = e.list ?? false;
         if (e.untilSignalId !== undefined) entry.untilSignalId = e.untilSignalId;
       }
+      if (e.kind === 'resolved_at_source' && e.untilSignalId !== undefined) entry.untilSignalId = e.untilSignalId;
       return entry;
     });
   return {

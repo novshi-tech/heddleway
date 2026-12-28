@@ -1,10 +1,22 @@
 import { GatewayError } from '../../src/ports/gateway';
-import { LineNotReadable, type LineApi, type LineEvent, type LineEventsResult, type LineOrganization } from '../../src/connectors/line/api';
+import { LineNotReadable, type LineApi, type LineEvent, type LineEventsResult, type LineOrganization, type LineResolvedMark } from '../../src/connectors/line/api';
 
 /** 受け口（業務システム）の LINE の原本。だれの接続で読んでも同じもの（組織に 1 つ） */
 export class FakeLineStore {
   readonly events: (LineEvent & { receivedAt: string })[] = [];
+  /** 対応済みの位置（1 対 1 の相手ごと。受け口と同じく、どこまで対応したかのカーソル） */
+  readonly resolved = new Map<string, { upTo: string; at: string }>();
   private n = 0;
+
+  /** 今までに届いたものを対応済みにする */
+  resolve(lineUserId: string, at: string): void {
+    const last = this.lastInbound(lineUserId);
+    if (last) this.resolved.set(lineUserId, { upTo: FakeLineStore.cursorOf(last), at });
+  }
+
+  lastInbound(lineUserId: string) {
+    return this.events.filter((e) => e.direction === 'INBOUND' && e.lineUserId === lineUserId && !e.groupId).at(-1);
+  }
 
   /** 保存の順のカーソル（受け口と同じ形: 固定長の UTC 時刻 + '|' + ID） */
   static cursorOf(e: { receivedAt: string; id: string }): string {
@@ -26,6 +38,8 @@ export class FakeLine implements LineApi {
   readable = true;
   /** ゲートウェイが一時的に落ちている */
   down = false;
+  /** 印の口がまだない受け口 */
+  noMarks = false;
   readonly calls: string[] = [];
 
   constructor(
@@ -54,5 +68,14 @@ export class FakeLine implements LineApi {
       endCursor: last ? FakeLineStore.cursorOf(last) : null,
       hasMore: after.length > first,
     };
+  }
+
+  async resolvedMarks(): Promise<LineResolvedMark[]> {
+    if (this.noMarks) throw new GatewayError('bm-next: The field `personConversations` does not exist', 400);
+    return [...this.store.resolved].flatMap(([lineUserId, r]) => {
+      const last = this.store.lastInbound(lineUserId)!;
+      const cursor = FakeLineStore.cursorOf(last);
+      return cursor <= r.upTo ? [{ lineUserId, lastInbound: { eventId: last.id, cursor }, resolvedAt: r.at }] : [];
+    });
   }
 }
